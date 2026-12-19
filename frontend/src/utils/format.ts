@@ -482,6 +482,157 @@ export interface BuildWinterBriefParams {
   brief?: ExplainResponse | null;
   permalink?: string;
   generatedAtIso?: string;
+  locationTitle?: string;
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+export function buildPrintableWinterReportHtml({
+  queryResult,
+  persona,
+  verdict,
+  brief,
+  permalink,
+  generatedAtIso,
+  locationTitle = "Selected Bengaluru Plot",
+}: BuildWinterBriefParams): string {
+  const timestamp = generatedAtIso ?? new Date().toISOString();
+  const personaLabel =
+    persona === "homebuyer" ? "Renting / Buying" : "City Planner";
+  const years = ["2023", "2024", "2025", "2026"] as const;
+  const showOpticalNote = shouldShowOpticalHyacinthNote(queryResult);
+
+  const toneAccent =
+    verdict.tone === "red"
+      ? "#dc2626"
+      : verdict.tone === "amber"
+        ? "#d97706"
+        : verdict.tone === "blue-amber"
+          ? "#2563eb"
+          : verdict.tone === "green"
+            ? "#059669"
+            : "#475569";
+
+  const yearlyRows = years
+    .map((yr) => {
+      const pt = queryResult.yearly_monsoon[yr] ?? {
+        water: 0,
+        valid: 0,
+        freq: 0,
+      };
+      const freqLabel = pt.valid > 0 ? formatPercent(pt.freq) : "N/A";
+      return `<tr><td>${yr}</td><td>${escapeHtml(freqLabel)}</td><td>${pt.water}/${pt.valid} passes</td></tr>`;
+    })
+    .join("");
+
+  const hotspotHtml = queryResult.nearest_hotspot
+    ? `<p><strong>${escapeHtml(queryResult.nearest_hotspot.id)}</strong> · ${queryResult.nearest_hotspot.distance_km.toFixed(2)} km away · ${queryResult.nearest_hotspot.area_hectares.toFixed(2)} ha · ${escapeHtml(formatSignedDeltaPercent(queryResult.nearest_hotspot.mean_seasonal_delta))} surge</p>`
+    : "<p>No seasonal flood hotspot recorded nearby.</p>";
+
+  const opticalHtml = showOpticalNote
+    ? `<div class="note"><strong>Optical Note:</strong> Sentinel-2 tracks open surface water. Dense water hyacinth or lake foam can temporarily mask open water in some years.</div>`
+    : "";
+
+  const aiBriefHtml = brief
+    ? `
+      <section>
+        <h2>5. AI Hydrologist Brief (${escapeHtml(brief.lang.toUpperCase())})</h2>
+        <p class="sub">${escapeHtml(brief.voice.id)} · ${escapeHtml(brief.telemetry.model_id)}</p>
+        <h3>${escapeHtml(brief.brief.headline)}</h3>
+        <p>${escapeHtml(brief.brief.summary)}</p>
+        <ul>${brief.brief.key_drivers.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>
+        <p class="rec"><strong>Recommendation:</strong> ${escapeHtml(brief.brief.recommendation)}</p>
+      </section>`
+    : "";
+
+  const permalinkHtml = permalink
+    ? `<div><strong>Permalink:</strong> <span>${escapeHtml(permalink)}</span></div>`
+    : "";
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>ZameenTime Winter Inspection Report — ${escapeHtml(locationTitle)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; color: #111827; margin: 28px; line-height: 1.5; font-size: 13px; }
+    header { border-bottom: 2px solid #111827; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+    h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+    .meta { color: #4b5563; font-size: 11px; font-family: ui-monospace, monospace; text-align: right; }
+    .verdict { border: 1px solid #d1d5db; border-left: 5px solid ${toneAccent}; background: #f9fafb; padding: 12px 14px; border-radius: 6px; margin-bottom: 16px; }
+    .verdict-title { font-weight: 700; font-size: 15px; color: ${toneAccent}; margin-bottom: 4px; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #374151; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; margin: 18px 0 8px; }
+    h3 { font-size: 14px; margin: 6px 0; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .card { border: 1px solid #e5e7eb; border-radius: 6px; padding: 10px 12px; background: #fff; }
+    .metric { font-size: 20px; font-weight: 700; font-family: ui-monospace, monospace; margin: 2px 0; }
+    .sub { color: #6b7280; font-size: 11px; margin: 0; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; font-family: ui-monospace, monospace; font-size: 12px; }
+    th, td { border: 1px solid #e5e7eb; padding: 6px 8px; text-align: left; }
+    th { background: #f3f4f6; font-weight: 600; }
+    .note, .rec { background: #f3f4f6; border-left: 3px solid #6b7280; padding: 8px 10px; margin-top: 10px; border-radius: 4px; }
+    footer { margin-top: 20px; padding-top: 10px; border-top: 1px solid #e5e7eb; font-size: 11px; font-family: ui-monospace, monospace; color: #4b5563; }
+    @media print { body { margin: 14mm; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ZameenTime: Water Atlas — Winter Inspection Report</h1>
+      <div class="sub">${escapeHtml(locationTitle)} · ${queryResult.pixel_lat.toFixed(5)}°N, ${queryResult.pixel_lon.toFixed(5)}°E · Persona: ${escapeHtml(personaLabel)}</div>
+    </div>
+    <div class="meta">
+      <div>Run ID: ${escapeHtml(queryResult.telemetry.active_run_id)}</div>
+      <div>Generated: ${escapeHtml(timestamp)}</div>
+    </div>
+  </header>
+  <section class="verdict">
+    <div class="verdict-title">${escapeHtml(verdict.badgeLabel)} (${escapeHtml(queryResult.risk_class)} · ${escapeHtml(queryResult.confidence_tier)})</div>
+    <div>${escapeHtml(verdict.headlineCopy)}</div>
+  </section>
+  <section>
+    <h2>1. Dry Winter vs. Monsoon Presence (95% Wilson CI)</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="sub">Dry Winter Baseline (Feb–Apr)</div>
+        <div class="metric">${escapeHtml(formatPercent(queryResult.dry_freq))}</div>
+        <div class="sub">${queryResult.dry_water_count}/${queryResult.dry_valid_count} passes · 95% CI: ${escapeHtml(formatWilsonRange(queryResult.dry_wilson_ci))}</div>
+      </div>
+      <div class="card">
+        <div class="sub">Monsoon Water Frequency (Jun–Nov)</div>
+        <div class="metric">${escapeHtml(formatPercent(queryResult.monsoon_freq))}</div>
+        <div class="sub">${queryResult.monsoon_water_count}/${queryResult.monsoon_valid_count} passes · 95% CI: ${escapeHtml(formatWilsonRange(queryResult.monsoon_wilson_ci))} · Delta ${escapeHtml(formatSignedDeltaPercent(queryResult.seasonal_delta))}</div>
+      </div>
+    </div>
+    <p class="sub" style="margin-top:8px;">Surrounding 60m (3×3 mean): ${escapeHtml(formatPercent(queryResult.neighborhood_60m_mean_monsoon_freq))} · 20m Grid Cell: Row ${queryResult.telemetry.pixel_row}, Col ${queryResult.telemetry.pixel_col} (EPSG:32643)</p>
+  </section>
+  <section>
+    <h2>2. 2023–2026 Yearly Monsoon Breakdown</h2>
+    <table>
+      <thead><tr><th>Year</th><th>Monsoon Water %</th><th>Clear Passes</th></tr></thead>
+      <tbody>${yearlyRows}</tbody>
+    </table>
+    ${opticalHtml}
+  </section>
+  <section>
+    <h2>3. Nearest Discovered Seasonal Flood Zone</h2>
+    ${hotspotHtml}
+  </section>
+  ${aiBriefHtml}
+  <footer>
+    <div><strong>Active Run ID:</strong> ${escapeHtml(queryResult.telemetry.active_run_id)} · <strong>Source:</strong> Sentinel-2 Collection 1 L2A (Earth Search v1)</div>
+    ${permalinkHtml}
+  </footer>
+</body>
+</html>`;
 }
 
 export function buildWinterBriefText({

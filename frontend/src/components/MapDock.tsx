@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Flame, Layers, SlidersHorizontal } from "lucide-react";
-import type { Hotspot, OverlayLayerKey, ViewMode } from "../types/atlas";
-import { formatSignedDeltaPercent } from "../utils/format";
+import type {
+  Hotspot,
+  OverlayLayerKey,
+  SceneMetadata,
+  ViewMode,
+} from "../types/atlas";
+import {
+  formatSceneBadgeLabel,
+  formatSignedDeltaPercent,
+} from "../utils/format";
 
 interface MapDockProps {
   viewMode: ViewMode;
@@ -12,6 +20,8 @@ interface MapDockProps {
   hotspots: Hotspot[];
   selectedHotspotId: string | null;
   onSelectHotspot: (hotspot: Hotspot) => void;
+  dryScene?: SceneMetadata | null;
+  monsoonScene?: SceneMetadata | null;
 }
 
 type ActivePopover = "layers" | "hotspots" | null;
@@ -47,9 +57,11 @@ export function MapDock({
   hotspots,
   selectedHotspotId,
   onSelectHotspot,
+  dryScene,
+  monsoonScene,
 }: MapDockProps) {
   const [activePopover, setActivePopover] = useState<ActivePopover>(null);
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!activePopover) return;
@@ -72,12 +84,20 @@ export function MapDock({
   }, [activePopover]);
 
   const hotspotCountLabel = hotspots.length > 0 ? hotspots.length : 15;
+  const dryLegendLabel = formatSceneBadgeLabel(dryScene, "Dry Apr 2025").replace(
+    " · ",
+    " ",
+  );
+  const monsoonLegendLabel = formatSceneBadgeLabel(
+    monsoonScene,
+    "Monsoon Oct 2026",
+  ).replace(" · ", " ");
 
   return (
-    <div
+    <nav
       ref={rootRef}
-      aria-label="Map legend, layers, and flood zones dock"
-      className="fixed bottom-4 left-4 z-30 max-w-[calc(100vw-2rem)]"
+      aria-label="Map controls"
+      className="fixed bottom-[76px] left-3 z-30 max-w-[calc(100vw-1.5rem)] md:bottom-4 md:left-4 md:max-w-[calc(100vw-2rem)]"
     >
       {/* Layers Upward Popover */}
       {activePopover === "layers" ? (
@@ -95,6 +115,32 @@ export function MapDock({
                 Satellite compare active
               </span>
             ) : null}
+          </div>
+
+          <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/[0.07] bg-[#1A1F27]/70 px-2.5 py-1.5 text-[10.5px] font-medium text-[#F3F4F6] sm:hidden">
+            {viewMode === "swipe" ? (
+              <span className="inline-flex items-center gap-1.5 text-[#D1D5DB]">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                <span>
+                  Left: {dryLegendLabel} · Right: {monsoonLegendLabel}
+                </span>
+              </span>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-amber-400" />
+                  <span>Moderate</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-rose-400" />
+                  <span>High Surge</span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-blue-500" />
+                  <span>Permanent</span>
+                </span>
+              </>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -241,27 +287,38 @@ export function MapDock({
       ) : null}
 
       {/* Compact Horizontal Map Dock Bar */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.09] bg-[#12151A]/92 px-3 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.45)] backdrop-blur-md">
-        {/* Clean 3-dot visual legend */}
-        <div
-          className="flex items-center gap-3 pr-1 text-[11px] font-medium text-[#9CA3AF]"
-          aria-label="Flood map legend"
-        >
-          <span className="inline-flex items-center gap-1.5 text-[#F3F4F6]">
-            <span className="h-2 w-2 rounded-full bg-amber-400" />
-            <span>Moderate</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-[#F3F4F6]">
-            <span className="h-2 w-2 rounded-full bg-rose-400" />
-            <span>High Surge</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-[#F3F4F6]">
-            <span className="h-2 w-2 rounded-full bg-blue-500" />
-            <span>Permanent Water</span>
-          </span>
-        </div>
-
-        <span className="hidden h-4 w-px bg-white/10 sm:inline-block" />
+      <div className="flex flex-nowrap items-center gap-2 rounded-xl border border-white/[0.09] bg-[#12151A]/92 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.45)] backdrop-blur-md sm:px-3">
+        {/* Legend: Thematic dots in heatmap mode; 1-line satellite legend in swipe mode */}
+        {viewMode === "swipe" ? (
+          <>
+            <div className="flex items-center gap-1.5 pr-1 text-[11px] font-medium text-[#D1D5DB]">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+              <span className="whitespace-nowrap sm:hidden">Dry ↔ Monsoon</span>
+              <span className="hidden whitespace-nowrap sm:inline">
+                {`Left: ${dryLegendLabel} · Right: ${monsoonLegendLabel}`}
+              </span>
+            </div>
+            <span className="h-4 w-px shrink-0 bg-white/10" />
+          </>
+        ) : (
+          <>
+            <div className="hidden items-center gap-3 pr-1 text-[11px] font-medium text-[#9CA3AF] sm:flex">
+              <span className="inline-flex items-center gap-1.5 text-[#F3F4F6]">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                <span>Moderate</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[#F3F4F6]">
+                <span className="h-2 w-2 rounded-full bg-rose-400" />
+                <span>High Surge</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[#F3F4F6]">
+                <span className="h-2 w-2 rounded-full bg-blue-500" />
+                <span>Permanent Water</span>
+              </span>
+            </div>
+            <span className="hidden h-4 w-px bg-white/10 sm:inline-block" />
+          </>
+        )}
 
         {/* Layers Toggle Button */}
         <button
@@ -270,7 +327,7 @@ export function MapDock({
           onClick={() =>
             setActivePopover((curr) => (curr === "layers" ? null : "layers"))
           }
-          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
             activePopover === "layers"
               ? "border-white/30 bg-[#252B36] text-[#F3F4F6]"
               : "border-white/[0.09] bg-[#1A1F27] text-[#F3F4F6] hover:border-white/20"
@@ -287,7 +344,7 @@ export function MapDock({
           onClick={() =>
             setActivePopover((curr) => (curr === "hotspots" ? null : "hotspots"))
           }
-          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
             activePopover === "hotspots"
               ? "border-white/30 bg-[#252B36] text-[#F3F4F6]"
               : "border-white/[0.09] bg-[#1A1F27] text-[#F3F4F6] hover:border-white/20"
@@ -299,6 +356,6 @@ export function MapDock({
           </span>
         </button>
       </div>
-    </div>
+    </nav>
   );
 }

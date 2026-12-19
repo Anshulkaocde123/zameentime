@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import maplibregl, { type ImageSource, type StyleSpecification } from "maplibre-gl";
 import { MoveHorizontal } from "lucide-react";
 import type { AtlasResponse, LngLatTuple } from "../types/atlas";
@@ -18,7 +18,6 @@ interface CurtainSwipeLayerProps {
   onHotspotSelect: (lat: number, lon: number, id: string) => void;
   selectedHotspotId: string | null;
   pinCoords: { lat: number; lon: number } | null;
-  leftOffsetPx: number;
   rightOffsetPx: number;
 }
 
@@ -36,10 +35,9 @@ export function CurtainSwipeLayer({
   onHotspotSelect,
   selectedHotspotId,
   pinCoords,
-  leftOffsetPx,
   rightOffsetPx,
 }: CurtainSwipeLayerProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLElement | null>(null);
   const monsoonMapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const hotspotBadgesRef = useRef<maplibregl.Marker[]>([]);
@@ -371,9 +369,13 @@ export function CurtainSwipeLayer({
     "Monsoon · Oct 2026",
   );
 
+  const swipeRightStyle = {
+    "--zt-swipe-right": `${rightOffsetPx}px`,
+  } as CSSProperties;
+
   return (
     <>
-      <div
+      <section
         ref={containerRef}
         className="absolute inset-0 z-10"
         style={{ clipPath: `inset(0 0 0 ${splitPct}%)` }}
@@ -381,22 +383,21 @@ export function CurtainSwipeLayer({
       />
 
       <div
-        className="pointer-events-none fixed top-[184px] z-20 transition-all duration-200"
-        style={{ left: `${leftOffsetPx}px` }}
+        className="pointer-events-none fixed bottom-[132px] left-14 z-20 transition-all duration-200 md:bottom-auto md:left-4 md:top-[244px] lg:top-[188px]"
       >
-        <div className="flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-3 py-1.5 text-xs font-medium tabular-nums text-[#F3F4F6] shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md">
-          <span className="h-2 w-2 rounded-full bg-amber-400" />
-          <span className="tracking-tight">{dryBadge}</span>
+        <div className="flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[#F3F4F6] shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md md:gap-2 md:px-3 md:py-1.5 md:text-xs">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+          <span className="whitespace-nowrap tracking-tight">{dryBadge}</span>
         </div>
       </div>
 
       <div
-        className="pointer-events-none fixed top-16 z-20 transition-all duration-200"
-        style={{ right: `${rightOffsetPx}px` }}
+        className="pointer-events-none fixed bottom-[132px] right-3 z-20 transition-all duration-200 md:bottom-auto md:right-[var(--zt-swipe-right)] md:top-[108px]"
+        style={swipeRightStyle}
       >
-        <div className="flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-3 py-1.5 text-xs font-medium tabular-nums text-[#F3F4F6] shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md">
-          <span className="h-2 w-2 rounded-full bg-blue-400" />
-          <span className="tracking-tight">{monsoonBadge}</span>
+        <div className="flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[#F3F4F6] shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md md:gap-2 md:px-3 md:py-1.5 md:text-xs">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
+          <span className="whitespace-nowrap tracking-tight">{monsoonBadge}</span>
         </div>
       </div>
 

@@ -20,6 +20,7 @@ import type {
 import {
   buildCalibrationPresets,
   buildPlotPermalink,
+  buildPrintableWinterReportHtml,
   buildWinterBriefText,
   formatBriefLatencyLabel,
   formatCalibrationName,
@@ -776,5 +777,49 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
     expect(memoNoAi).toContain("hotspot-09");
     expect(memoNoAi).toContain("bengaluru-20261219-123230");
     expect(memoNoAi).toContain(link);
+
+    const printableHtml = buildPrintableWinterReportHtml({
+      queryResult: sampleQuery,
+      persona: "homebuyer",
+      verdict,
+      locationTitle: "Bellandur Lake",
+      permalink: link,
+      generatedAtIso: "2026-12-19T12:45:00Z",
+      brief: {
+        city: "bengaluru",
+        active_run_id: "bengaluru-20261219-123230",
+        lang: "en",
+        lat: 12.9369,
+        lon: 77.6685,
+        pixel_row: 688,
+        pixel_col: 488,
+        risk_class: "HIGH_SEASONAL_EXPANSION",
+        confidence_tier: "HIGH",
+        brief: {
+          headline: "Seasonal Surge <script>alert(1)</script>",
+          summary: "Dry baseline 0.0% vs monsoon 25.0%.",
+          key_drivers: ["Monsoon 25.0% vs Dry 0.0%"],
+          recommendation: "Inspect sump pumps before lease.",
+          spoken_script: "Seasonal surge detected.",
+        },
+        audio_url: null,
+        audio_expires_in: 3600,
+        voice: { id: "Kajal", engine: "neural", language_code: "en-IN" },
+        telemetry: {
+          total_ms: 80,
+          bedrock_ms: 0,
+          polly_ms: 0,
+          cache_hit: true,
+          model_id: "us.amazon.nova-lite-v1:0",
+        },
+      },
+    });
+    expect(printableHtml).toContain("ZameenTime: Water Atlas — Winter Inspection Report");
+    expect(printableHtml).toContain("Bellandur Lake");
+    expect(printableHtml).toContain("Hidden Monsoon Flood Risk");
+    expect(printableHtml).toContain("bengaluru-20261219-123230");
+    expect(printableHtml).toContain("Optical Note:");
+    expect(printableHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(printableHtml).not.toContain("<script>alert(1)</script>");
   });
 });

@@ -53,10 +53,13 @@ const FINOPS_ECONOMICS = [
   },
   {
     metric: "$0 Repeat AI/Voice",
-    detail: "S3 per-run_id memoization -> ~60ms cache hit",
+    detail: "S3 per-run_id memoization -> ~60ms warm S3 cache hit",
     accentClass: "text-emerald-300",
   },
 ] as const;
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
   const [runsData, setRunsData] = useState<RunsResponse | null>(null);
@@ -64,6 +67,10 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -89,9 +96,55 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
   }, [isOpen, refreshNonce]);
 
   useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      previouslyFocusedRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      closeButtonRef.current?.focus();
+    } else if (!isOpen && wasOpenRef.current) {
+      previouslyFocusedRef.current?.focus();
+      previouslyFocusedRef.current = null;
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !dialogRef.current) return;
+
+      const focusables = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter(
+        (el) =>
+          !el.hasAttribute("disabled") &&
+          el.getAttribute("aria-hidden") !== "true" &&
+          el.tabIndex >= 0,
+      );
+      if (focusables.length === 0) return;
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (!active || !dialogRef.current.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
+      if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -112,6 +165,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#12151A] shadow-[0_24px_64px_rgba(0,0,0,0.8)]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -146,6 +200,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               <span>Refresh</span>
             </button>
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={onClose}
               aria-label="Close System X-Ray modal"
@@ -159,7 +214,10 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
         {/* Scrollable Body */}
         <div
           ref={bodyRef}
-          className="zt-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-5 pt-4"
+          tabIndex={0}
+          role="region"
+          aria-label="System X-Ray Telemetry Details"
+          className="zt-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-5 pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
         >
           {loading && !runsData ? (
             <div className="flex h-48 items-center justify-center gap-2 text-sm text-[#9CA3AF]">

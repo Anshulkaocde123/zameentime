@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MapDock } from "../components/MapDock";
 import { PinInspector } from "../components/PinInspector";
 import { SystemXRayModal } from "../components/SystemXRayModal";
+import {
+  createHotspotBadgeElement,
+  createTargetPinElement,
+} from "../utils/mapMarkers";
 import type {
   ExplainResponse,
   QueryResponse,
@@ -430,6 +434,167 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
     expect(screen.getByText("~$0.002 / 1K Pin Reads")).toBeInTheDocument();
     expect(screen.getByText("54% I/O Eliminated")).toBeInTheDocument();
     expect(screen.getByText("$0 Repeat AI/Voice")).toBeInTheDocument();
+    expect(
+      screen.getByText("S3 per-run_id memoization -> ~60ms warm S3 cache hit"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "System X-Ray Telemetry Details" }),
+    ).toHaveAttribute("tabindex", "0");
+  });
+
+  it("traps keyboard Tab focus inside SystemXRayModal, restores focus on close, switches MapDock to swipe legend, and sets accessible marker labels", async () => {
+    const triggerBtn = document.createElement("button");
+    triggerBtn.textContent = "AWS X-Ray";
+    document.body.appendChild(triggerBtn);
+    triggerBtn.focus();
+
+    const onClose = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            city: "bengaluru",
+            active_run_id: "run-1",
+            run_id: "run-1",
+            serve_ms: 8.1,
+            telemetry: {
+              planned: 83,
+              processed: 68,
+              skipped_cloudy: 15,
+              failed: 0,
+              bands_saved_by_scl_pushdown: 45,
+              archive_gb_scanned: 43.7,
+              total_worker_seconds: 136,
+              mean_worker_ms: 2430,
+              concurrency: 50,
+            },
+            meta: { completed_at: "2026-12-19T10:35:05Z" },
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const { rerender, unmount } = render(
+      <SystemXRayModal isOpen={true} onClose={onClose} />,
+    );
+
+    const refreshBtn = screen.getByRole("button", { name: "Refresh" });
+    const closeBtn = screen.getByRole("button", {
+      name: "Close System X-Ray modal",
+    });
+    const scrollRegion = screen.getByRole("region", {
+      name: "System X-Ray Telemetry Details",
+    });
+
+    // Focus lands on Close button upon open
+    expect(document.activeElement).toBe(closeBtn);
+    await waitFor(() => {
+      expect(refreshBtn).not.toBeDisabled();
+    });
+
+    // Shift+Tab from first wraps to last; Tab from last wraps to first
+    refreshBtn.focus();
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(scrollRegion);
+
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(refreshBtn);
+
+    // Escape closes and restores focus to trigger button on unmount/close
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    rerender(<SystemXRayModal isOpen={false} onClose={onClose} />);
+    expect(document.activeElement).toBe(triggerBtn);
+    unmount();
+    triggerBtn.remove();
+
+    // MapDock in swipe mode hides risk dots and renders 1-line satellite legend
+    render(
+      <MapDock
+        viewMode="swipe"
+        layerVisibility={{
+          seasonal_expansion: true,
+          permanent_water: true,
+          insufficient_data: false,
+        }}
+        onToggleLayer={() => {}}
+        masterOpacity={85}
+        onOpacityChange={() => {}}
+        hotspots={[]}
+        selectedHotspotId={null}
+        onSelectHotspot={() => {}}
+      />,
+    );
+    expect(screen.queryByText("High Surge")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Left: Dry Apr 2025 · Right: Monsoon Oct 2026"),
+    ).toBeInTheDocument();
+
+    // Map markers include visible rank text in aria-label and target pin is aria-hidden
+    const badge = createHotspotBadgeElement("#01", false);
+    expect(badge.getAttribute("aria-label")).toBe("Flood Zone #01");
+    expect(badge.textContent).toBe("#01");
+
+    const pin = createTargetPinElement();
+    expect(pin.getAttribute("aria-hidden")).toBe("true");
+    expect(pin.getAttribute("role")).toBe("presentation");
+  });
+
+  it("opens printable Winter Inspection Report window and handles popup blockers gracefully", () => {
+    const writtenDocs: string[] = [];
+    const printSpy = vi.fn();
+    const focusSpy = vi.fn();
+    const fakeWin = {
+      opener: window,
+      document: {
+        open: vi.fn(),
+        write: vi.fn((html: string) => {
+          writtenDocs.push(html);
+        }),
+        close: vi.fn(),
+      },
+      focus: focusSpy,
+      print: printSpy,
+    } as unknown as Window;
+
+    const openSpy = vi
+      .spyOn(window, "open")
+      .mockReturnValueOnce(fakeWin)
+      .mockReturnValueOnce(null);
+
+    render(
+      <PinInspector
+        isOpen={true}
+        onToggleOpen={() => {}}
+        queryResult={makeQueryResult(688, 488)}
+        isLoading={false}
+        onFlyToNearestHotspot={() => {}}
+      />,
+    );
+
+    const printBtn = screen.getByRole("button", {
+      name: /Print \/ PDF Report/i,
+    });
+    fireEvent.click(printBtn);
+
+    expect(openSpy).toHaveBeenCalledWith("", "_blank");
+    expect(fakeWin.opener).toBeNull();
+    expect(writtenDocs[0]).toContain(
+      "ZameenTime: Water Atlas — Winter Inspection Report",
+    );
+    expect(writtenDocs[0]).toContain("Bellandur Lake");
+    expect(writtenDocs[0]).toContain("bengaluru-20261219-103424");
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    // Blocked popup shows graceful status message
+    fireEvent.click(printBtn);
+    expect(
+      screen.getByText(/Pop-up blocked by browser/i),
+    ).toBeInTheDocument();
   });
 
   it("copies plot permalink and exports Winter Inspection Memo (.txt) with active persona & brief", async () => {

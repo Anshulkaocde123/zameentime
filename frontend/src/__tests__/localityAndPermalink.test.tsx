@@ -316,5 +316,86 @@ describe("LocalitySearch, Floating Shell, & URL Permalink Sync", () => {
       ).toBe(true);
     });
     expect(screen.queryByText("42.50 ha")).not.toBeInTheDocument();
+
+    // Verify semantic landmarks and HUD -> map DOM Tab order
+    expect(screen.getByRole("main")).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Location Water Report" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Map controls" }),
+    ).toBeInTheDocument();
+    const searchInput = screen.getByRole("combobox", {
+      name: /Search Bengaluru locality/i,
+    });
+    const mapEl = screen.getByTestId("mock-atlas-map");
+    expect(
+      Boolean(
+        searchInput.compareDocumentPosition(mapEl) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+  });
+
+  it("defaults PinInspector to collapsed bottom bar on mobile (<768px) and expands on demand", async () => {
+    const origMatchMedia = window.matchMedia;
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes("min-width: 768px") ? false : false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/v1/atlas")) {
+        return new Response(JSON.stringify(makeAtlasPayload()), { status: 200 });
+      }
+      if (url.includes("/v1/query")) {
+        const parsed = new URL(url);
+        const lat = Number(parsed.searchParams.get("lat"));
+        const lon = Number(parsed.searchParams.get("lon"));
+        return new Response(JSON.stringify(makeQueryPayload(lat, lon)), {
+          status: 200,
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByText("Bellandur Lake")).toBeInTheDocument();
+      });
+
+      // Collapsed bottom bar shows 1-line verdict and Expand Report button
+      const expandBtn = screen.getByRole("button", {
+        name: /Expand Report/i,
+      });
+      expect(expandBtn).toBeInTheDocument();
+      expect(screen.queryByText("Renting / Buying")).not.toBeInTheDocument();
+
+      // Clicking Expand opens the report drawer
+      fireEvent.click(expandBtn);
+      expect(screen.getByText("Renting / Buying")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Close water report" }),
+      ).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        configurable: true,
+        value: origMatchMedia,
+      });
+    }
   });
 });

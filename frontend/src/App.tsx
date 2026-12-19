@@ -32,6 +32,13 @@ import {
 
 const BELLANDUR_DEFAULT = DEFAULT_CALIBRATION_PRESETS[1]; // 12.9369, 77.6685
 
+function getIsDesktopViewport(): boolean {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(min-width: 768px)").matches;
+  }
+  return true;
+}
+
 interface StarterStoryChip {
   key: string;
   label: string;
@@ -91,7 +98,9 @@ export function App() {
   });
   const [masterOpacity, setMasterOpacity] = useState<number>(85);
 
-  const [rightInspectorOpen, setRightInspectorOpen] = useState<boolean>(true);
+  const [rightInspectorOpen, setRightInspectorOpen] = useState<boolean>(() =>
+    getIsDesktopViewport(),
+  );
   const [xrayOpen, setXrayOpen] = useState<boolean>(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(true);
 
@@ -227,7 +236,9 @@ export function App() {
       setShowOnboarding(false);
       setSelectedChipKey(null);
       setSelectedHotspotId(null);
-      setRightInspectorOpen(true);
+      if (getIsDesktopViewport()) {
+        setRightInspectorOpen(true);
+      }
       void runPixelQuery(lat, lon, true);
     },
     [runPixelQuery],
@@ -238,7 +249,9 @@ export function App() {
       setShowOnboarding(false);
       setSelectedChipKey(chip.key);
       setSelectedHotspotId(null);
-      setRightInspectorOpen(true);
+      if (getIsDesktopViewport()) {
+        setRightInspectorOpen(true);
+      }
       setFlyTarget({
         lat: chip.lat,
         lon: chip.lon,
@@ -255,7 +268,9 @@ export function App() {
       setShowOnboarding(false);
       setSelectedChipKey(null);
       setSelectedHotspotId(id);
-      setRightInspectorOpen(true);
+      if (getIsDesktopViewport()) {
+        setRightInspectorOpen(true);
+      }
       setFlyTarget({
         lat,
         lon,
@@ -272,7 +287,9 @@ export function App() {
       setShowOnboarding(false);
       setSelectedChipKey(null);
       setSelectedHotspotId(null);
-      setRightInspectorOpen(true);
+      if (getIsDesktopViewport()) {
+        setRightInspectorOpen(true);
+      }
       setFlyTarget({
         lat,
         lon,
@@ -292,111 +309,140 @@ export function App() {
   );
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0A0C0F] text-[#F3F4F6]">
-      {/* Full-bleed Editorial Cartography Canvas */}
-      <AtlasMap
-        atlas={atlas}
+    <main className="relative h-screen w-screen overflow-hidden bg-[#0A0C0F] text-[#F3F4F6]">
+      {/* Top HUD Controls (rendered first in DOM for clean keyboard Tab order) */}
+      <div className="pointer-events-none fixed inset-x-3 top-3 z-30 flex flex-col items-stretch gap-2 md:left-4 md:top-4 md:right-auto md:w-[348px] lg:static">
+        {/* Top-Left Floating Command Card (includes AWS X-Ray inline on <768px) */}
+        <section
+          aria-label="ZameenTime search and starter locations"
+          className="pointer-events-auto relative rounded-xl border border-white/[0.09] bg-[#12151A]/92 p-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.45)] lg:fixed lg:left-4 lg:top-4 lg:z-30 lg:w-[348px] lg:p-3"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 -z-10 rounded-xl backdrop-blur-md"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 md:flex md:items-baseline md:gap-2">
+              <h1 className="font-heading text-sm font-bold tracking-tight text-[#F3F4F6]">
+                ZameenTime
+              </h1>
+              <span className="block truncate text-[11px] font-medium text-[#9CA3AF] md:text-xs">
+                Bengaluru Winter Flood Check
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setXrayOpen(true)}
+              className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#1A1F27] px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-[#F3F4F6] transition hover:border-white/25 hover:bg-[#222832] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:fixed md:right-4 md:top-4 md:z-30 md:gap-2 md:bg-[#12151A]/92 md:px-3 md:py-1.5 md:text-xs md:shadow-[0_8px_24px_rgba(0,0,0,0.45)] md:backdrop-blur-md md:hover:bg-[#1A1F27]"
+            >
+              <Cpu className="h-3.5 w-3.5 text-[#9CA3AF]" />
+              <span>
+                {atlas ? `AWS X-Ray · ${atlas.serve_ms.toFixed(1)}ms` : "AWS X-Ray"}
+              </span>
+            </button>
+          </div>
+
+          <div className="mt-2 md:mt-2.5">
+            <LocalitySearch onSelectLocation={handleSearchSelect} />
+          </div>
+
+          <div
+            className="mt-2 flex flex-wrap items-center gap-1.5 md:mt-2.5"
+            role="group"
+            aria-label="Starter Bengaluru locations"
+          >
+            {STARTER_STORY_CHIPS.map((chip) => {
+              const active = selectedChipKey === chip.key;
+              return (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => handleSelectStarterChip(chip)}
+                  aria-pressed={active}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-1 text-[10.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:px-2.5 md:text-[11px] ${
+                    active
+                      ? "border-white/30 bg-[#252B36] text-[#F3F4F6]"
+                      : "border-white/[0.09] bg-[#1A1F27] text-[#F3F4F6] hover:border-white/20 hover:bg-[#222832]"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${chip.dotClass}`} />
+                  <span>{chip.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Mode Switch (in flow below Search Card on <1024px; top-center on >=1024px) */}
+        <nav
+          aria-label="Map visualization mode"
+          className="pointer-events-auto flex self-start items-center rounded-full border border-white/[0.09] bg-[#12151A]/92 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md lg:fixed lg:left-1/2 lg:top-4 lg:z-30 lg:-translate-x-1/2"
+        >
+          <button
+            type="button"
+            onClick={() => handleChangeViewMode("heatmap")}
+            aria-pressed={viewMode === "heatmap"}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:px-3 md:py-1.5 md:text-xs ${
+              viewMode === "heatmap"
+                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
+                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>Flood Risk Map</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleChangeViewMode("swipe")}
+            aria-pressed={viewMode === "swipe"}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:px-3 md:py-1.5 md:text-xs ${
+              viewMode === "swipe"
+                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
+                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+            }`}
+          >
+            <SplitSquareHorizontal className="h-3.5 w-3.5" />
+            <span>Before / After Satellite</span>
+          </button>
+        </nav>
+
+        {/* First-Visit Onboarding Pill (directly below Mode Switch on >=1024px) */}
+        {showOnboarding && !toast ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto flex items-center justify-between gap-2 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-3 py-1 text-[11px] text-[#F3F4F6] shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md lg:fixed lg:left-1/2 lg:top-[68px] lg:z-30 lg:max-w-[calc(100vw-2rem)] lg:-translate-x-1/2 lg:whitespace-nowrap"
+          >
+            <span className="truncate">
+              Click anywhere in Bengaluru or pick an area above to check 4-year monsoon risk
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowOnboarding(false)}
+              aria-label="Dismiss onboarding hint"
+              className="shrink-0 cursor-pointer rounded-full p-0.5 text-[#9CA3AF] transition hover:bg-white/10 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Pixel Hydrology Inspector (Mobile bottom sheet / Desktop right panel) */}
+      <PinInspector
+        isOpen={rightInspectorOpen}
+        onToggleOpen={() => setRightInspectorOpen((o) => !o)}
+        queryResult={queryResult}
+        isLoading={queryLoading}
         viewMode={viewMode}
-        layerVisibility={layerVisibility}
-        masterOpacity={masterOpacity}
-        pinCoords={pinCoords}
-        selectedHotspotId={selectedHotspotId}
-        flyTarget={flyTarget}
-        onMapClick={handleMapClick}
-        onHotspotSelect={handleSelectHotspotCoords}
-        rightInspectorOpen={rightInspectorOpen}
+        onFlyToNearestHotspot={handleSelectHotspotCoords}
+        onCompareSatellite={(lat, lon) => {
+          setFlyTarget({ lat, lon, zoom: 14.2, nonce: Date.now() });
+          handleChangeViewMode("swipe");
+        }}
       />
-
-      {/* Top-Left Floating Command Card */}
-      <section
-        aria-label="ZameenTime search and starter locations"
-        className="fixed left-4 top-4 z-30 w-[348px] max-w-[calc(100vw-2rem)] rounded-xl border border-white/[0.09] bg-[#12151A]/92 p-3 shadow-[0_8px_28px_rgba(0,0,0,0.45)] backdrop-blur-md"
-      >
-        <div className="flex items-baseline gap-2">
-          <h1 className="font-heading text-sm font-bold tracking-tight text-[#F3F4F6]">
-            ZameenTime
-          </h1>
-          <span className="truncate text-xs font-medium text-[#9CA3AF]">
-            Bengaluru Winter Flood Check
-          </span>
-        </div>
-
-        <div className="mt-2.5">
-          <LocalitySearch onSelectLocation={handleSearchSelect} />
-        </div>
-
-        <div
-          className="mt-2.5 flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label="Starter Bengaluru locations"
-        >
-          {STARTER_STORY_CHIPS.map((chip) => {
-            const active = selectedChipKey === chip.key;
-            return (
-              <button
-                key={chip.key}
-                type="button"
-                onClick={() => handleSelectStarterChip(chip)}
-                aria-pressed={active}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-                  active
-                    ? "border-white/30 bg-[#252B36] text-[#F3F4F6]"
-                    : "border-white/[0.09] bg-[#1A1F27] text-[#F3F4F6] hover:border-white/20 hover:bg-[#222832]"
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${chip.dotClass}`} />
-                <span>{chip.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Top-Center Floating Mode Switch */}
-      <nav
-        aria-label="Map visualization mode"
-        className="fixed left-4 top-[184px] z-30 flex items-center rounded-full border border-white/[0.09] bg-[#12151A]/92 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md lg:left-1/2 lg:top-4 lg:-translate-x-1/2"
-      >
-        <button
-          type="button"
-          onClick={() => handleChangeViewMode("heatmap")}
-          aria-pressed={viewMode === "heatmap"}
-          className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-            viewMode === "heatmap"
-              ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
-              : "text-[#9CA3AF] hover:text-[#F3F4F6]"
-          }`}
-        >
-          <Layers className="h-3.5 w-3.5" />
-          <span>Flood Risk Map</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleChangeViewMode("swipe")}
-          aria-pressed={viewMode === "swipe"}
-          className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-            viewMode === "swipe"
-              ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
-              : "text-[#9CA3AF] hover:text-[#F3F4F6]"
-          }`}
-        >
-          <SplitSquareHorizontal className="h-3.5 w-3.5" />
-          <span>Before / After Satellite</span>
-        </button>
-      </nav>
-
-      {/* Top-Right Floating Engineering Pill */}
-      <button
-        type="button"
-        onClick={() => setXrayOpen(true)}
-        className="fixed right-4 top-4 z-30 flex cursor-pointer items-center gap-2 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-3 py-1.5 font-mono text-xs font-medium tabular-nums text-[#F3F4F6] shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition hover:border-white/25 hover:bg-[#1A1F27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-      >
-        <Cpu className="h-3.5 w-3.5 text-[#9CA3AF]" />
-        <span>
-          {atlas ? `AWS X-Ray · ${atlas.serve_ms.toFixed(1)}ms` : "AWS X-Ray"}
-        </span>
-      </button>
 
       {/* Bottom-Left Floating Map Dock (Legend, Layers Popover, 15 Flood Zones Popover) */}
       <MapDock
@@ -408,45 +454,15 @@ export function App() {
         hotspots={atlas?.hotspots ?? []}
         selectedHotspotId={selectedHotspotId}
         onSelectHotspot={handleSelectHotspot}
-      />
-
-      {/* Bottom-Center First-Visit Onboarding Pill */}
-      {showOnboarding && !toast ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-16 left-1/2 z-25 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-3.5 py-1.5 text-xs text-[#F3F4F6] shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md xl:bottom-4"
-        >
-          <span className="truncate">
-            Click anywhere in Bengaluru or pick an area above to check 4-year monsoon risk
-          </span>
-          <button
-            type="button"
-            onClick={() => setShowOnboarding(false)}
-            aria-label="Dismiss onboarding hint"
-            className="shrink-0 cursor-pointer rounded-full p-0.5 text-[#9CA3AF] transition hover:bg-white/10 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : null}
-
-      {/* Right Pixel Hydrology Inspector */}
-      <PinInspector
-        isOpen={rightInspectorOpen}
-        onToggleOpen={() => setRightInspectorOpen((o) => !o)}
-        queryResult={queryResult}
-        isLoading={queryLoading}
-        viewMode={viewMode}
-        onFlyToNearestHotspot={handleSelectHotspotCoords}
-        onCompareSatellite={(lat, lon) => { setFlyTarget({ lat, lon, zoom: 14.2, nonce: Date.now() }); handleChangeViewMode("swipe"); }}
+        dryScene={atlas?.summary?.clearest_dry_scene}
+        monsoonScene={atlas?.summary?.clearest_monsoon_scene}
       />
 
       {/* Non-blocking Atlas Fetch Warning */}
       {atlasError ? (
         <div
           role="alert"
-          className="fixed bottom-24 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-rose-500/40 bg-[#12151A]/95 px-3.5 py-2 text-xs text-rose-200 shadow-2xl backdrop-blur-md xl:bottom-16"
+          className="fixed bottom-[132px] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-rose-500/40 bg-[#12151A]/95 px-3.5 py-2 text-xs text-rose-200 shadow-2xl backdrop-blur-md md:bottom-16"
         >
           <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
           <span>{atlasError}</span>
@@ -458,7 +474,7 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-16 left-1/2 z-40 flex max-w-md -translate-x-1/2 items-center gap-2.5 rounded-full border border-amber-400/40 bg-[#12151A]/95 px-4 py-2 text-xs text-amber-100 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md xl:bottom-4"
+          className="fixed bottom-[132px] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-amber-400/40 bg-[#12151A]/95 px-4 py-2 text-xs text-amber-100 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md md:bottom-auto md:top-[68px]"
         >
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
           <span>{toast.message}</span>
@@ -473,9 +489,23 @@ export function App() {
         </div>
       ) : null}
 
+      {/* Full-bleed Editorial Cartography Canvas (last in DOM for clean Tab order) */}
+      <AtlasMap
+        atlas={atlas}
+        viewMode={viewMode}
+        layerVisibility={layerVisibility}
+        masterOpacity={masterOpacity}
+        pinCoords={pinCoords}
+        selectedHotspotId={selectedHotspotId}
+        flyTarget={flyTarget}
+        onMapClick={handleMapClick}
+        onHotspotSelect={handleSelectHotspotCoords}
+        rightInspectorOpen={rightInspectorOpen}
+      />
+
       {/* System X-Ray Modal */}
       <SystemXRayModal isOpen={xrayOpen} onClose={() => setXrayOpen(false)} />
-    </div>
+    </main>
   );
 }
 

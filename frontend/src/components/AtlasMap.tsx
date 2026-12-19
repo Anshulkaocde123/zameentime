@@ -439,16 +439,14 @@ export function AtlasMap({
     });
   }, [flyTarget, mapLoaded]);
 
-  const leftOffsetPx = 16;
   const rightOffsetPx = rightInspectorOpen ? 404 : 16;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#0A0C0F]">
-      <div
-        ref={containerRef}
-        className="h-full w-full"
-        aria-label="Bengaluru Water Atlas interactive map"
-      />
+    <section
+      aria-label="Interactive Bengaluru flood map"
+      className="relative z-0 h-full w-full overflow-hidden bg-[#0A0C0F]"
+    >
+      <div ref={containerRef} className="h-full w-full" />
 
       {viewMode === "swipe" && atlas ? (
         <CurtainSwipeLayer
@@ -461,10 +459,9 @@ export function AtlasMap({
           onHotspotSelect={onHotspotSelect}
           selectedHotspotId={selectedHotspotId}
           pinCoords={pinCoords}
-          leftOffsetPx={leftOffsetPx}
           rightOffsetPx={rightOffsetPx}
         />
       ) : null}
-    </div>
+    </section>
   );
 }

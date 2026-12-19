@@ -154,3 +154,21 @@
   bottom: 4px !important;
   right: 4px !important;
 }
+
+@media (max-width: 767px) {
+  .maplibregl-ctrl-bottom-left {
+    bottom: 126px !important;
+    left: 4px !important;
+  }
+
+  .maplibregl-ctrl-bottom-right {
+    bottom: 74px !important;
+    right: 4px !important;
+  }
+}
+
+audio:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.65);
+  outline-offset: 2px;
+  border-radius: 6px;
+}

@@ -10,9 +10,11 @@ import {
   Flame,
   Link2,
   Loader2,
+  Printer,
   SplitSquareHorizontal,
   TrendingUp,
   Volume2,
+  X,
 } from "lucide-react";
 import { explainPixel } from "../api/client";
 import type {
@@ -25,6 +27,7 @@ import type {
 } from "../types/atlas";
 import {
   buildPlotPermalink,
+  buildPrintableWinterReportHtml,
   buildWinterBriefText,
   formatBriefLatencyLabel,
   formatPercent,
@@ -140,12 +143,12 @@ function YearlyMonsoonChart({
 
   return (
     <div className="rounded-lg border border-white/10 bg-[#12151A] p-2.5">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
-          <TrendingUp className="h-3.5 w-3.5 text-[#9CA3AF]" />
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-semibold uppercase tracking-wide text-[#9CA3AF]">
+          <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
           <span>2023–2026 Monsoon Trajectory</span>
         </span>
-        <span className="font-mono text-[10px] tabular-nums text-[#9CA3AF]">
+        <span className="shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-[#9CA3AF]">
           Water / Valid
         </span>
       </div>
@@ -171,7 +174,7 @@ function YearlyMonsoonChart({
               <text
                 x={0}
                 y={y + 3}
-                fill="rgba(156,163,175,0.75)"
+                fill="#A3B1C2"
                 fontSize="8.5"
                 fontFamily="monospace"
               >
@@ -333,8 +336,8 @@ function AiVoiceBriefPanel({
               AI Voice Brief
             </h3>
           </div>
-          <p className="truncate text-[10px] text-[#9CA3AF]">
-            Amazon Bedrock Nova Lite + Polly Kajal Neural
+          <p className="whitespace-nowrap text-[10px] text-[#9CA3AF]">
+            Bedrock Nova Lite · Polly Kajal
           </p>
         </div>
 
@@ -427,7 +430,7 @@ function AiVoiceBriefPanel({
                 controls
                 preload="metadata"
                 src={brief.audio_url}
-                className="h-8 w-full"
+                className="h-8 w-full rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
               />
             </div>
           ) : null}
@@ -467,6 +470,7 @@ export function PinInspector({
   const [activeBrief, setActiveBrief] = useState<ExplainResponse | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   const pixelKey = queryResult
@@ -475,6 +479,7 @@ export function PinInspector({
 
   useEffect(() => {
     setCopied(false);
+    setPrintNotice(null);
     setActiveBrief(null);
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
@@ -489,21 +494,6 @@ export function PinInspector({
       }
     };
   }, []);
-
-  if (!isOpen) {
-    return (
-      <button
-        type="button"
-        onClick={onToggleOpen}
-        aria-label="Open location water report"
-        className="fixed right-4 top-16 z-30 flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-[#12151A]/92 px-3 py-2 text-xs font-medium text-[#F3F4F6] shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition hover:border-white/25 hover:bg-[#1A1F27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
-      >
-        <ChevronLeft className="h-3.5 w-3.5 text-[#9CA3AF]" />
-        <Activity className="h-3.5 w-3.5 text-[#9CA3AF]" />
-        <span>Water Report</span>
-      </button>
-    );
-  }
 
   const locationTitle = queryResult
     ? resolvePlotLocationTitle(
@@ -520,6 +510,40 @@ export function PinInspector({
     ? getWinterDecisionVerdict(queryResult, persona)
     : null;
   const showHyacinthNote = shouldShowOpticalHyacinthNote(queryResult);
+
+  if (!isOpen) {
+    return (
+      <aside
+        aria-label="Location Water Report"
+        className="fixed inset-x-3 bottom-3 z-30 flex items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#12151A]/95 px-3 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:block md:rounded-lg md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none"
+      >
+        <div className="flex min-w-0 items-center gap-2 md:hidden">
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${winterVerdict?.dotClass ?? "bg-slate-400"}`}
+          />
+          <div className="min-w-0 truncate text-xs text-[#F3F4F6]">
+            <span className="font-semibold">{locationTitle}</span>
+            <span className="mx-1.5 text-[#6B7280]">·</span>
+            <span className="text-[#D1D5DB]">
+              {winterVerdict?.badgeLabel ?? "Querying plot…"}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onToggleOpen}
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition hover:border-white/25 hover:bg-[#252B36] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:border-white/10 md:bg-[#12151A]/92 md:px-3 md:py-2 md:shadow-[0_8px_24px_rgba(0,0,0,0.45)] md:backdrop-blur-md"
+        >
+          <ChevronLeft className="hidden h-3.5 w-3.5 text-[#9CA3AF] md:inline-block" />
+          <Activity className="hidden h-3.5 w-3.5 text-[#9CA3AF] md:inline-block" />
+          <span className="md:hidden">
+            Expand Report <span aria-hidden="true">↑</span>
+          </span>
+          <span className="hidden md:inline">Water Report</span>
+        </button>
+      </aside>
+    );
+  }
 
   const handleCopyPlotLink = async () => {
     if (!queryResult) return;
@@ -594,6 +618,37 @@ export function PinInspector({
     }
   };
 
+  const handlePrintWinterReport = () => {
+    if (!queryResult || !winterVerdict) return;
+    setPrintNotice(null);
+    const permalink = buildPlotPermalink(
+      queryResult.lat,
+      queryResult.lon,
+      viewMode,
+    );
+    const html = buildPrintableWinterReportHtml({
+      queryResult,
+      persona,
+      verdict: winterVerdict,
+      brief: activeBrief,
+      permalink,
+      locationTitle,
+    });
+    const printWin = window.open("", "_blank");
+    if (!printWin) {
+      setPrintNotice(
+        "Pop-up blocked by browser — allow pop-ups to print PDF, or use Export Memo (.txt).",
+      );
+      return;
+    }
+    printWin.opener = null;
+    printWin.document.open();
+    printWin.document.write(html);
+    printWin.document.close();
+    printWin.focus();
+    printWin.print();
+  };
+
   const deltaPctRounded = queryResult
     ? Math.round(queryResult.seasonal_delta * 100)
     : 0;
@@ -633,8 +688,8 @@ export function PinInspector({
 
   return (
     <aside
-      aria-label="Location water report and serve-plane latency inspector"
-      className="fixed bottom-4 right-4 top-16 z-30 flex w-[372px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#12151A]/92 shadow-[0_16px_48px_rgba(0,0,0,0.6)] backdrop-blur-xl"
+      aria-label="Location Water Report"
+      className="fixed inset-x-3 bottom-3 z-40 flex max-h-[72vh] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#12151A]/95 shadow-[0_16px_48px_rgba(0,0,0,0.65)] backdrop-blur-xl md:inset-x-auto md:bottom-4 md:right-4 md:top-16 md:z-30 md:max-h-none md:w-[348px] md:bg-[#12151A]/92 lg:w-[372px]"
     >
       {/* Compact Header + Audience Segmented Control */}
       <div className="border-b border-white/10 px-3.5 py-2.5">
@@ -670,10 +725,11 @@ export function PinInspector({
             <button
               type="button"
               onClick={onToggleOpen}
-              aria-label="Collapse right inspector"
+              aria-label="Close water report"
               className="cursor-pointer rounded-md border border-white/10 bg-[#1A1F27] p-1 text-[#9CA3AF] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
-              <ChevronRight className="h-4 w-4" />
+              <X className="h-4 w-4 md:hidden" />
+              <ChevronRight className="hidden h-4 w-4 md:block" />
             </button>
           </div>
         </div>
@@ -835,6 +891,24 @@ export function PinInspector({
                   <span>Export Memo</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={handlePrintWinterReport}
+                className="flex w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#D1D5DB] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              >
+                <Printer className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+                <span>Print / PDF Report</span>
+              </button>
+
+              {printNotice ? (
+                <div
+                  role="status"
+                  className="rounded-md border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+                >
+                  {printNotice}
+                </div>
+              ) : null}
             </div>
 
             {/* Level 2: Expandable Evidence Accordion (Default Collapsed) */}
@@ -866,13 +940,13 @@ export function PinInspector({
                   <div className="space-y-2 rounded-lg border border-white/10 bg-[#12151A] p-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className="cursor-help text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]"
+                        className="cursor-help whitespace-nowrap text-[10.5px] font-semibold uppercase tracking-wide text-[#9CA3AF]"
                         title={WILSON_CI_TOOLTIP}
                       >
                         Likely Range (95% Wilson CI)
                       </span>
                       {confMeta ? (
-                        <span className="rounded border border-white/10 bg-[#1A1F27] px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[#D1D5DB]">
+                        <span className="shrink-0 whitespace-nowrap rounded border border-white/10 bg-[#1A1F27] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#D1D5DB]">
                           {confMeta.label}
                         </span>
                       ) : null}
@@ -922,7 +996,7 @@ export function PinInspector({
                         {queryResult.telemetry.pixel_col}
                       </div>
                       <div
-                        className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-[#9CA3AF]"
+                        className="mt-0.5 whitespace-nowrap font-mono text-[9px] tracking-tight tabular-nums text-[#9CA3AF]"
                         title={queryResult.telemetry.active_run_id}
                       >
                         {queryResult.telemetry.active_run_id}
