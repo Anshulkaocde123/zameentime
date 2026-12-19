@@ -1,0 +1,353 @@
+import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Cpu,
+  Database,
+  Loader2,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import { fetchRuns } from "../api/client";
+import type { RunsResponse } from "../types/atlas";
+import {
+  formatCalibrationName,
+  formatPercent,
+  formatSceneBadgeLabel,
+  formatWilsonRange,
+} from "../utils/format";
+
+interface SystemXRayModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+const ARCHITECTURE_STEPS = [
+  "STAC Planner",
+  "S3 Claim-Check",
+  "Step Functions Distributed Map (50x)",
+  "SCL Pushdown Workers",
+  "Commutative Monoid Reducer",
+  "12-Band Master COG + Atomic DynamoDB MVCC Swap",
+  "Sub-50ms /vsis3/ Serve API",
+];
+
+const YEAR_KEYS = ["2023", "2024", "2025", "2026"] as const;
+
+export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
+  const [runsData, setRunsData] = useState<RunsResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+
+    fetchRuns("bengaluru", controller.signal)
+      .then((data) => {
+        setRunsData(data);
+        setLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : "Failed to load run telemetry");
+        setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [isOpen, refreshNonce]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const tel = runsData?.telemetry;
+  const calibration = runsData?.meta?.calibration_validation ?? {};
+  const calibrationEntries = Object.entries(calibration);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="System X-Ray AWS Pipeline Telemetry"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#080d17] shadow-[0_25px_70px_rgba(0,0,0,0.85)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+          <div>
+            <div className="flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-cyan-400" />
+              <h2 className="text-sm font-semibold tracking-tight text-slate-100">
+                System X-Ray · Live AWS Batch & Serve-Plane Telemetry
+              </h2>
+              {runsData ? (
+                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                  {runsData.active_run_id}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Verified DynamoDB <code className="font-mono text-slate-300">RUN#META</code> +{" "}
+              <code className="font-mono text-slate-300">GET /v1/runs</code>
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setRefreshNonce((n) => n + 1)}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close System X-Ray modal"
+              className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-slate-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="zt-scroll flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          {loading && !runsData ? (
+            <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-300">
+              <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
+              <span>Fetching pipeline telemetry from AWS us-west-2…</span>
+            </div>
+          ) : error && !runsData ? (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
+              {error}
+            </div>
+          ) : runsData && tel ? (
+            <>
+              {/* Live KPI Strip */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Scenes Planned
+                  </div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-slate-100">
+                    {tel.planned}
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-400">
+                    {tel.processed} processed · {tel.skipped_cloudy} cloudy
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Archive Scanned
+                  </div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-cyan-300">
+                    {tel.archive_gb_scanned.toFixed(2)} <span className="text-sm font-semibold">GB</span>
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-400">
+                    Sentinel-2 L2A STAC COGs
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Bands Skipped (SCL)
+                  </div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-emerald-300">
+                    {tel.bands_saved_by_scl_pushdown}
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-400">
+                    Spectral bands saved by pushdown
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Concurrency
+                  </div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-amber-300">
+                    {tel.concurrency}x
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-400">
+                    {tel.total_worker_seconds.toFixed(1)}s worker-sec
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Mean Worker
+                  </div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-slate-100">
+                    {(tel.mean_worker_ms / 1000).toFixed(2)}s
+                  </div>
+                  <div className="mt-1 font-mono text-[10px] text-slate-400">
+                    {tel.mean_worker_ms.toFixed(1)} ms avg
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Failures
+                  </div>
+                  <div className="mt-1 flex items-center gap-1.5 font-mono text-2xl font-bold text-emerald-300">
+                    <CheckCircle2 className="h-5 w-5" />
+                    <span>{tel.failed}</span>
+                  </div>
+                  <div className="mt-1 font-mono text-[10px] text-slate-400">
+                    /v1/runs {runsData.serve_ms.toFixed(2)} ms
+                  </div>
+                </div>
+              </div>
+
+              {/* Architectural Flow Pills */}
+              <div className="rounded-xl border border-slate-800/90 bg-slate-900/50 p-3.5">
+                <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <Database className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>Serverless Monoid & MVCC Architecture</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {ARCHITECTURE_STEPS.map((step, idx) => (
+                    <div key={step} className="flex items-center gap-1.5">
+                      <span className="rounded-md border border-cyan-500/30 bg-cyan-500/8 px-2.5 py-1 font-mono text-[11px] text-cyan-200">
+                        {step}
+                      </span>
+                      {idx < ARCHITECTURE_STEPS.length - 1 ? (
+                        <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 5-Point Ground-Truth Calibration Table */}
+              <div className="overflow-hidden rounded-xl border border-slate-800/90 bg-slate-900/50">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                    5-Point Ground-Truth Calibration Validation
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
+                    <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-amber-200">
+                      {formatSceneBadgeLabel(runsData.meta.clearest_dry_scene, "Dry")}
+                    </span>
+                    <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-cyan-200">
+                      {formatSceneBadgeLabel(
+                        runsData.meta.clearest_monsoon_scene,
+                        "Monsoon",
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-800/80 bg-slate-950/60 text-[10px] uppercase tracking-wider text-slate-400">
+                      <tr>
+                        <th className="px-4 py-2.5">Landmark</th>
+                        <th className="px-3 py-2.5">Grid Cell</th>
+                        <th className="px-3 py-2.5">Monsoon %</th>
+                        <th className="px-3 py-2.5">Dry %</th>
+                        <th className="px-3 py-2.5">Monsoon 95% Wilson CI</th>
+                        <th className="px-4 py-2.5">2023–2026 Monsoon Trajectory</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {calibrationEntries.map(([key, stats]) => {
+                        const mFreq = stats.monsoon_freq ?? 0;
+                        const dFreq = stats.dry_freq ?? 0;
+                        const mCi = stats.monsoon_wilson_ci ?? [0, 0];
+                        return (
+                          <tr
+                            key={key}
+                            className="transition hover:bg-slate-800/35"
+                          >
+                            <td className="px-4 py-2.5">
+                              <div className="font-medium text-slate-100">
+                                {formatCalibrationName(key)}
+                              </div>
+                              <div className="font-mono text-[10px] text-slate-500">
+                                {stats.lat.toFixed(4)}, {stats.lon.toFixed(4)}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-[11px] text-slate-300">
+                              r{stats.row ?? "-"}, c{stats.col ?? "-"}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono">
+                              <span className="font-semibold text-cyan-300">
+                                {formatPercent(mFreq)}
+                              </span>
+                              <span className="ml-1.5 text-[10px] text-slate-400">
+                                ({stats.monsoon_water_count ?? 0}/
+                                {stats.monsoon_valid_count ?? 0})
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono">
+                              <span className="font-semibold text-blue-300">
+                                {formatPercent(dFreq)}
+                              </span>
+                              <span className="ml-1.5 text-[10px] text-slate-400">
+                                ({stats.dry_water_count ?? 0}/
+                                {stats.dry_valid_count ?? 0})
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-[11px] text-slate-300">
+                              {formatWilsonRange(mCi)}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                {YEAR_KEYS.map((yr) => {
+                                  const yp = stats.yearly_monsoon?.[yr];
+                                  return (
+                                    <span
+                                      key={yr}
+                                      className="rounded border border-slate-700/80 bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                                    >
+                                      {yr}:{" "}
+                                      <span className="text-cyan-300">
+                                        {yp && yp.valid > 0
+                                          ? `${Math.round(yp.freq * 100)}%`
+                                          : "N/A"}
+                                      </span>
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-500">
+                <span>
+                  Master COG: {runsData.meta.master_cog_key ?? "master_atlas.tif"}
+                </span>
+                <span>Completed: {runsData.meta.completed_at}</span>
+              </div>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

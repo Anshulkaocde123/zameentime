@@ -1,0 +1,359 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AtlasApiError,
+  DEFAULT_API_BASE_URL,
+  OutOfBoundsError,
+  fetchAtlas,
+  fetchRuns,
+  getApiBaseUrl,
+  queryPixel,
+} from "../api/client";
+import type {
+  AtlasResponse,
+  ConfidenceTier,
+  QueryResponse,
+  RiskClass,
+  RunsResponse,
+} from "../types/atlas";
+import {
+  buildCalibrationPresets,
+  formatCalibrationName,
+  formatPercent,
+  formatSceneBadgeLabel,
+  formatSignedDeltaPercent,
+  formatWilsonRange,
+  getConfidenceBadgeMeta,
+  getRiskBadgeMeta,
+  resolveCalibrationCoords,
+} from "../utils/format";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+describe("API client & environment configuration", () => {
+  it("resolves VITE_API_BASE_URL or falls back to the live AWS HTTP API v2 URL", () => {
+    vi.stubEnv("VITE_API_BASE_URL", "");
+    expect(getApiBaseUrl()).toBe(DEFAULT_API_BASE_URL);
+    expect(DEFAULT_API_BASE_URL).toBe(
+      "https://d7ookb0yx6.execute-api.us-west-2.amazonaws.com",
+    );
+
+    vi.stubEnv(
+      "VITE_API_BASE_URL",
+      "https://custom-atlas.example.com///",
+    );
+    expect(getApiBaseUrl()).toBe("https://custom-atlas.example.com");
+  });
+
+  it("parses GET /v1/atlas?city=bengaluru accurately", async () => {
+    const sampleAtlas: AtlasResponse = {
+      city: "bengaluru",
+      active_run_id: "bengaluru-20261219-103424",
+      updated_at: "2026-12-19T10:35:05.554082+00:00",
+      serve_ms: 8.94,
+      overlay_expires_in: 3600,
+      overlay_corners: {
+        top_left: [77.577, 13.062],
+        top_right: [77.782, 13.062],
+        bottom_right: [77.782, 12.877],
+        bottom_left: [77.577, 12.877],
+      },
+      overlay_urls: {
+        seasonal_expansion: "https://example.s3.amazonaws.com/seasonal.png",
+        permanent_water: "https://example.s3.amazonaws.com/permanent.png",
+        insufficient_data: "https://example.s3.amazonaws.com/insuff.png",
+        rgb_dry_best: "https://example.s3.amazonaws.com/dry.png",
+        rgb_monsoon_best: "https://example.s3.amazonaws.com/monsoon.png",
+      },
+      hotspots: [
+        {
+          id: "hotspot-01",
+          area_hectares: 42.5,
+          centroid_lat: 12.935,
+          centroid_lon: 77.669,
+          mean_dry_freq: 0.02,
+          mean_monsoon_freq: 0.45,
+          mean_seasonal_delta: 0.43,
+          mean_valid_passes: 25.5,
+          wilson_ci_low: 0.4,
+          wilson_ci_high: 0.5,
+        },
+      ],
+      calibration_points: {
+        ulsoor_lake: [12.9818, 77.6203],
+        bellandur_lake: { lat: 12.9369, lon: 77.6685 },
+      },
+      summary: {
+        run_id: "bengaluru-20261219-103424",
+        city: "bengaluru",
+        generated_at: "2026-12-19T10:35:05+00:00",
+        planned: 83,
+        processed: 68,
+        skipped_cloudy: 15,
+        failed: 0,
+        bands_saved_by_scl_pushdown: 45,
+        archive_gb_scanned: 43.6972,
+        total_worker_seconds: 201.989,
+        mean_worker_ms: 2433.6,
+      },
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(sampleAtlas), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const data = await fetchAtlas("bengaluru");
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${getApiBaseUrl()}/v1/atlas?city=bengaluru`,
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(data.active_run_id).toBe("bengaluru-20261219-103424");
+    expect(data.hotspots).toHaveLength(1);
+    expect(data.overlay_urls.rgb_monsoon_best).toContain("monsoon.png");
+  });
+
+  it("parses GET /v1/query and throws typed OutOfBoundsError on HTTP 400", async () => {
+    const sampleQuery: QueryResponse = {
+      lat: 12.9369,
+      lon: 77.6685,
+      pixel_lat: 12.936917,
+      pixel_lon: 77.66856,
+      monsoon_water_count: 7,
+      monsoon_valid_count: 28,
+      monsoon_freq: 0.25,
+      monsoon_wilson_ci: [0.1268, 0.4336],
+      dry_water_count: 0,
+      dry_valid_count: 23,
+      dry_freq: 0.0,
+      dry_wilson_ci: [0.0, 0.1431],
+      seasonal_delta: 0.25,
+      neighborhood_60m_mean_monsoon_freq: 0.2695,
+      yearly_monsoon: {
+        "2023": { water: 5, valid: 8, freq: 0.625 },
+        "2024": { water: 0, valid: 7, freq: 0.0 },
+        "2025": { water: 2, valid: 4, freq: 0.5 },
+        "2026": { water: 0, valid: 9, freq: 0.0 },
+      },
+      confidence_tier: "HIGH",
+      risk_class: "HIGH_SEASONAL_EXPANSION",
+      nearest_hotspot: {
+        id: "hotspot-09",
+        area_hectares: 6.96,
+        centroid_lat: 12.935395,
+        centroid_lon: 77.668964,
+        distance_km: 0.1747,
+        mean_seasonal_delta: 0.2981,
+        mean_monsoon_freq: 0.3206,
+        mean_dry_freq: 0.0225,
+      },
+      telemetry: {
+        total_ms: 12.78,
+        cog_read_ms: 11.72,
+        mvcc_cache_hit: true,
+        active_run_id: "bengaluru-20261219-103424",
+        pixel_row: 688,
+        pixel_col: 488,
+      },
+    };
+
+    const okMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(sampleQuery), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", okMock);
+
+    const parsed = await queryPixel(12.9369, 77.6685);
+    expect(parsed.risk_class).toBe("HIGH_SEASONAL_EXPANSION");
+    expect(parsed.telemetry.pixel_row).toBe(688);
+    expect(parsed.yearly_monsoon["2023"].freq).toBe(0.625);
+
+    const oobBody = {
+      error: "OUT_OF_BOUNDS",
+      message: "Coordinates (12.5, 77.6) lie outside Bengaluru coverage grid.",
+      bounds: {
+        min_lon: 77.58,
+        min_lat: 12.88,
+        max_lon: 77.78,
+        max_lat: 13.06,
+      },
+    };
+    const oobMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(oobBody), { status: 400 }),
+    );
+    vi.stubGlobal("fetch", oobMock);
+
+    let caught: unknown;
+    try {
+      await queryPixel(12.5, 77.6);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(OutOfBoundsError);
+    expect((caught as OutOfBoundsError).status).toBe(400);
+    expect((caught as OutOfBoundsError).code).toBe("OUT_OF_BOUNDS");
+    expect((caught as OutOfBoundsError).bounds?.min_lon).toBe(77.58);
+
+    const errMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "NO_ACTIVE_RUN", message: "Missing" }), {
+        status: 404,
+      }),
+    );
+    vi.stubGlobal("fetch", errMock);
+    await expect(queryPixel(12.93, 77.66)).rejects.toBeInstanceOf(AtlasApiError);
+  });
+
+  it("parses GET /v1/runs?city=bengaluru accurately", async () => {
+    const sampleRuns: RunsResponse = {
+      active_run_id: "bengaluru-20261219-103424",
+      run_id: "bengaluru-20261219-103424",
+      serve_ms: 4.5,
+      telemetry: {
+        planned: 83,
+        processed: 68,
+        skipped_cloudy: 15,
+        failed: 0,
+        bands_saved_by_scl_pushdown: 45,
+        archive_gb_scanned: 43.6972,
+        total_worker_seconds: 201.989,
+        mean_worker_ms: 2433.6,
+        concurrency: 50,
+      },
+      meta: {
+        completed_at: "2026-12-19T10:35:05.554082+00:00",
+        master_cog_key: "runs/bengaluru-20261219-103424/master_atlas.tif",
+        clearest_dry_scene: {
+          scene_id: "S2C_T43PGQ_20250412T051838_L2A",
+          year: 2025,
+          season: "dry",
+          clear_fraction: 1,
+          visual_href: "https://example.com/dry.tif",
+        },
+        clearest_monsoon_scene: {
+          scene_id: "S2B_T43PGQ_20261029T052235_L2A",
+          year: 2026,
+          season: "monsoon",
+          clear_fraction: 1,
+          visual_href: "https://example.com/monsoon.tif",
+        },
+        calibration_validation: {
+          bellandur_lake: {
+            lat: 12.9369,
+            lon: 77.6685,
+            monsoon_freq: 0.25,
+            dry_freq: 0,
+            monsoon_wilson_ci: [0.1268, 0.4336],
+          },
+        },
+      },
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(sampleRuns), { status: 200 }),
+      ),
+    );
+
+    const runs = await fetchRuns("bengaluru");
+    expect(runs.telemetry.planned).toBe(83);
+    expect(runs.telemetry.concurrency).toBe(50);
+    expect(runs.meta.master_cog_key).toContain("master_atlas.tif");
+  });
+});
+
+describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
+  it("maps all 5 risk classes and 4 confidence tiers deterministically", () => {
+    const risks: RiskClass[] = [
+      "PERMANENT_WATER",
+      "HIGH_SEASONAL_EXPANSION",
+      "MODERATE_SEASONAL_WATER",
+      "LOW_SIGNAL_DRY",
+      "INSUFFICIENT_DATA",
+    ];
+    for (const r of risks) {
+      const meta = getRiskBadgeMeta(r);
+      expect(meta.label.length).toBeGreaterThan(0);
+      expect(meta.badgeClass.length).toBeGreaterThan(0);
+    }
+    expect(getRiskBadgeMeta("HIGH_SEASONAL_EXPANSION").badgeClass).toContain("rose");
+    expect(getRiskBadgeMeta("PERMANENT_WATER").badgeClass).toContain("blue");
+
+    const tiers: ConfidenceTier[] = [
+      "HIGH",
+      "MODERATE",
+      "LOW",
+      "INSUFFICIENT_DATA",
+    ];
+    for (const t of tiers) {
+      const meta = getConfidenceBadgeMeta(t);
+      expect(meta.label.length).toBeGreaterThan(0);
+    }
+    expect(getConfidenceBadgeMeta("HIGH").badgeClass).toContain("emerald");
+  });
+
+  it("formats percentages, signed deltas, and 95% Wilson CI bounds cleanly", () => {
+    expect(formatPercent(0.25)).toBe("25.0%");
+    expect(formatPercent(Number.NaN)).toBe("0.0%");
+    expect(formatSignedDeltaPercent(0.25)).toBe("+25.0%");
+    expect(formatSignedDeltaPercent(-0.125)).toBe("-12.5%");
+    expect(formatSignedDeltaPercent(0)).toBe("0.0%");
+    expect(formatWilsonRange([0.1268, 0.4336])).toBe("12.7–43.4%");
+    expect(formatWilsonRange([0, 0.1431])).toBe("0.0–14.3%");
+  });
+
+  it("resolves both tuple and object calibration coordinates and scene date badges", () => {
+    expect(resolveCalibrationCoords([12.98, 77.62], 0, 0)).toEqual({
+      lat: 12.98,
+      lon: 77.62,
+    });
+    expect(resolveCalibrationCoords({ lat: 12.9369, lon: 77.6685 }, 0, 0)).toEqual({
+      lat: 12.9369,
+      lon: 77.6685,
+    });
+    expect(resolveCalibrationCoords(undefined, 12.95, 77.74)).toEqual({
+      lat: 12.95,
+      lon: 77.74,
+    });
+
+    const presets = buildCalibrationPresets({
+      ulsoor_lake: [12.982, 77.621],
+    });
+    expect(presets).toHaveLength(5);
+    expect(presets[0].lat).toBe(12.982);
+    expect(presets[1].key).toBe("bellandur_lake");
+
+    expect(
+      formatSceneBadgeLabel(
+        {
+          scene_id: "S2C_T43PGQ_20250412T051838_L2A",
+          year: 2025,
+          season: "dry",
+          clear_fraction: 1,
+          visual_href: "https://example.com/dry.tif",
+        },
+        "Dry",
+      ),
+    ).toBe("Dry · Apr 2025");
+
+    expect(
+      formatSceneBadgeLabel(
+        {
+          scene_id: "S2B_T43PGQ_20261029T052235_L2A",
+          year: 2026,
+          season: "monsoon",
+          clear_fraction: 1,
+          visual_href: "https://example.com/monsoon.tif",
+        },
+        "Monsoon",
+      ),
+    ).toBe("Monsoon · Oct 2026");
+
+    expect(formatCalibrationName("indiranagar_control")).toBe("Indiranagar");
+    expect(formatCalibrationName("custom_point")).toBe("Custom Point");
+  });
+});
