@@ -1,0 +1,163 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PinInspector } from "../components/PinInspector";
+import type { ExplainResponse, QueryResponse } from "../types/atlas";
+
+function makeQueryResult(row: number, col: number): QueryResponse {
+  return {
+    city: "bengaluru",
+    lat: 12.9369,
+    lon: 77.6685,
+    pixel_lat: 12.936917,
+    pixel_lon: 77.66856,
+    monsoon_water_count: 7,
+    monsoon_valid_count: 28,
+    monsoon_freq: 0.25,
+    monsoon_wilson_ci: [0.1268, 0.4336],
+    dry_water_count: 0,
+    dry_valid_count: 23,
+    dry_freq: 0.0,
+    dry_wilson_ci: [0.0, 0.1431],
+    seasonal_delta: 0.25,
+    neighborhood_60m_mean_monsoon_freq: 0.2695,
+    yearly_monsoon: {
+      "2023": { water: 5, valid: 8, freq: 0.625 },
+      "2024": { water: 0, valid: 7, freq: 0.0 },
+      "2025": { water: 2, valid: 4, freq: 0.5 },
+      "2026": { water: 0, valid: 9, freq: 0.0 },
+    },
+    confidence_tier: "HIGH",
+    risk_class: "HIGH_SEASONAL_EXPANSION",
+    nearest_hotspot: null,
+    telemetry: {
+      total_ms: 12.0,
+      cog_read_ms: 10.5,
+      mvcc_cache_hit: true,
+      active_run_id: "bengaluru-20261219-103424",
+      pixel_row: row,
+      pixel_col: col,
+    },
+  };
+}
+
+function makeExplainResponse(lang: "en" | "hi"): ExplainResponse {
+  return {
+    city: "bengaluru",
+    active_run_id: "bengaluru-20261219-103424",
+    lang,
+    lat: 12.9369,
+    lon: 77.6685,
+    pixel_row: 688,
+    pixel_col: 488,
+    risk_class: "HIGH_SEASONAL_EXPANSION",
+    confidence_tier: "HIGH",
+    brief: {
+      headline:
+        lang === "en"
+          ? "Seasonal Water Surge Near Pixel 688,488"
+          : "पिक्सल 688,488 के पास मौसमी जल विस्तार",
+      summary:
+        lang === "en"
+          ? "Monsoon frequency reached 25.0% across 7/28 passes."
+          : "मानसून में 28 में से 7 पास में 25.0% जल विस्तार दर्ज हुआ।",
+      key_drivers: ["Monsoon 25.0% vs Dry 0.0%", "60m mean 27.0%"],
+      recommendation: "Verify stormwater outflow channels before monsoon peak.",
+      spoken_script: "Monsoon water detection reached twenty five percent across twenty eight passes.",
+    },
+    audio_url: `https://example.s3.us-west-2.amazonaws.com/brief_${lang}.mp3`,
+    audio_expires_in: 3600,
+    voice: {
+      id: "Kajal",
+      engine: "neural",
+      language_code: lang === "hi" ? "hi-IN" : "en-IN",
+    },
+    telemetry: {
+      total_ms: 350.0,
+      bedrock_ms: 210.4,
+      polly_ms: 118.2,
+      cache_hit: false,
+      model_id: "us.amazon.nova-lite-v1:0",
+    },
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("PinInspector AI Hydrologist Brief panel", () => {
+  it("generates English brief + audio, clears on language toggle & pixel switch, and handles errors", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(makeExplainResponse("en")), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: "INVALID_BRIEF_OUTPUT", message: "Upstream model error" }),
+          { status: 502 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { rerender } = render(
+      <PinInspector
+        isOpen={true}
+        onToggleOpen={() => {}}
+        queryResult={makeQueryResult(688, 488)}
+        isLoading={false}
+        onFlyToNearestHotspot={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("AI Hydrologist Brief")).toBeInTheDocument();
+    const generateBtn = screen.getByRole("button", { name: /Generate Brief & Audio/i });
+    fireEvent.click(generateBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Seasonal Water Surge Near Pixel 688,488"),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText("Monsoon 25.0% vs Dry 0.0%")).toBeInTheDocument();
+    expect(
+      screen.getByText("Verify stormwater outflow channels before monsoon peak."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Voice Brief · Amazon Polly (Kajal Neural)"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/us\.amazon\.nova-lite-v1:0 · Bedrock 210ms · Polly 118ms · Cache MISS/),
+    ).toBeInTheDocument();
+
+    const audioEl = document.querySelector("audio");
+    expect(audioEl).not.toBeNull();
+    expect(audioEl?.getAttribute("src")).toBe(
+      "https://example.s3.us-west-2.amazonaws.com/brief_en.mp3",
+    );
+
+    // Switching language to हिन्दी auto-clears the English brief
+    fireEvent.click(screen.getByRole("button", { name: "हिन्दी" }));
+    expect(
+      screen.queryByText("Seasonal Water Surge Near Pixel 688,488"),
+    ).not.toBeInTheDocument();
+
+    // Error state displays non-blocking alert banner
+    fireEvent.click(screen.getByRole("button", { name: /Generate Brief & Audio/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Upstream model error");
+    });
+
+    // Selecting a new pixel auto-clears error & brief state
+    rerender(
+      <PinInspector
+        isOpen={true}
+        onToggleOpen={() => {}}
+        queryResult={makeQueryResult(689, 490)}
+        isLoading={false}
+        onFlyToNearestHotspot={() => {}}
+      />,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});

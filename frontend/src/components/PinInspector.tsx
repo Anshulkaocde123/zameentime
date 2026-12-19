@@ -1,5 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -8,8 +11,15 @@ import {
   Loader2,
   Sparkles,
   TrendingUp,
+  Volume2,
 } from "lucide-react";
-import type { QueryResponse, YearlyMonsoonPoint } from "../types/atlas";
+import { explainPixel } from "../api/client";
+import type {
+  ExplainLanguage,
+  ExplainResponse,
+  QueryResponse,
+  YearlyMonsoonPoint,
+} from "../types/atlas";
 import {
   formatPercent,
   formatSignedDeltaPercent,
@@ -215,6 +225,207 @@ function YearlyMonsoonChart({
   );
 }
 
+function AiHydrologistBriefPanel({
+  queryResult,
+}: {
+  queryResult: QueryResponse;
+}) {
+  const [lang, setLang] = useState<ExplainLanguage>("en");
+  const [brief, setBrief] = useState<ExplainResponse | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const pixelKey = `${queryResult.telemetry.active_run_id}:${queryResult.telemetry.pixel_row}:${queryResult.telemetry.pixel_col}`;
+
+  useEffect(() => {
+    abortRef.current?.abort();
+    setBrief(null);
+    setError(null);
+    setLoading(false);
+  }, [pixelKey]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const handleSelectLanguage = (nextLang: ExplainLanguage) => {
+    if (nextLang === lang) return;
+    abortRef.current?.abort();
+    setLang(nextLang);
+    setBrief(null);
+    setError(null);
+    setLoading(false);
+  };
+
+  const handleGenerateBrief = async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await explainPixel({
+        lat: queryResult.lat,
+        lon: queryResult.lon,
+        city: queryResult.city ?? "bengaluru",
+        lang,
+        include_audio: true,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      setBrief(response);
+      setLoading(false);
+    } catch (err: unknown) {
+      if (controller.signal.aborted) return;
+      setLoading(false);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to generate AI Hydrologist brief.",
+      );
+    }
+  };
+
+  return (
+    <section
+      aria-label="AI Hydrologist Brief"
+      className="rounded-lg border border-cyan-500/30 bg-slate-900/70 p-3 shadow-[0_0_24px_rgba(34,211,238,0.06)]"
+    >
+      {/* Header + Bilingual Language Pill Toggle */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-cyan-200">
+            AI Hydrologist Brief
+          </h3>
+        </div>
+
+        <div
+          role="group"
+          aria-label="Brief language"
+          className="inline-flex rounded-full border border-slate-700/80 bg-slate-950/90 p-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => handleSelectLanguage("en")}
+            aria-pressed={lang === "en"}
+            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+              lang === "en"
+                ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.45)]"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            English
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectLanguage("hi")}
+            aria-pressed={lang === "hi"}
+            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+              lang === "hi"
+                ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.45)]"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            हिन्दी
+          </button>
+        </div>
+      </div>
+
+      {/* Primary Action Button */}
+      <button
+        type="button"
+        onClick={handleGenerateBrief}
+        disabled={loading}
+        className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/45 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:border-cyan-400 hover:bg-cyan-500/25 disabled:cursor-wait disabled:opacity-70"
+      >
+        {loading ? (
+          <>
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" />
+            <span>Synthesizing Brief &amp; Audio…</span>
+          </>
+        ) : (
+          <>
+            <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+            <span>Generate Brief &amp; Audio</span>
+          </>
+        )}
+      </button>
+
+      {/* Non-blocking Error Banner */}
+      {error ? (
+        <div
+          role="alert"
+          className="mt-2.5 flex items-start gap-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      {/* Grounded Brief + Polly Audio Player */}
+      {brief ? (
+        <div className="mt-3 space-y-2.5 border-t border-slate-800/80 pt-2.5">
+          <h4 className="text-xs font-bold leading-snug text-slate-100">
+            {brief.brief.headline}
+          </h4>
+
+          <p className="text-[11.5px] leading-relaxed text-slate-300">
+            {brief.brief.summary}
+          </p>
+
+          {brief.brief.key_drivers.length > 0 ? (
+            <ul className="space-y-1 text-[11px] text-slate-300">
+              {brief.brief.key_drivers.map((driver, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-400" />
+                  <span className="leading-snug">{driver}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-2 text-[11px] text-emerald-100">
+            <div className="mb-0.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+              <CheckCircle2 className="h-3 w-3" />
+              <span>Recommendation</span>
+            </div>
+            <p className="leading-relaxed">{brief.brief.recommendation}</p>
+          </div>
+
+          {brief.audio_url ? (
+            <div className="rounded-md border border-slate-800 bg-slate-950/80 p-2">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-cyan-300">
+                <Volume2 className="h-3.5 w-3.5" />
+                <span>Voice Brief · Amazon Polly (Kajal Neural)</span>
+              </div>
+              <audio
+                key={brief.audio_url}
+                controls
+                preload="metadata"
+                src={brief.audio_url}
+                className="mt-1.5 h-8 w-full"
+              />
+            </div>
+          ) : null}
+
+          <div className="truncate font-mono text-[9.5px] text-slate-400">
+            {brief.telemetry.model_id} · Bedrock{" "}
+            {Math.round(brief.telemetry.bedrock_ms)}ms · Polly{" "}
+            {Math.round(brief.telemetry.polly_ms)}ms · Cache{" "}
+            {brief.telemetry.cache_hit ? "HIT" : "MISS"}
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 export function PinInspector({
   isOpen,
   onToggleOpen,
@@ -414,21 +625,8 @@ export function PinInspector({
               </button>
             ) : null}
 
-            {/* Batch 5 Extensible Placeholder */}
-            <button
-              type="button"
-              disabled
-              title="AI Hydrologist agent integration arrives in Batch 5"
-              className="flex w-full cursor-not-allowed items-center justify-between rounded-lg border border-dashed border-slate-700/80 bg-slate-900/40 px-3 py-2 text-left opacity-70"
-            >
-              <span className="flex items-center gap-2 text-xs font-medium text-slate-300">
-                <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-                Ask AI Hydrologist
-              </span>
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                Coming in Batch 5
-              </span>
-            </button>
+            {/* Grounded Bilingual AI Hydrologist & Polly Voice Brief */}
+            <AiHydrologistBriefPanel queryResult={queryResult} />
           </>
         )}
       </div>

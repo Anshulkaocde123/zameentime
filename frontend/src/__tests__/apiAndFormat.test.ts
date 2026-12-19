@@ -3,6 +3,7 @@ import {
   AtlasApiError,
   DEFAULT_API_BASE_URL,
   OutOfBoundsError,
+  explainPixel,
   fetchAtlas,
   fetchRuns,
   getApiBaseUrl,
@@ -11,6 +12,7 @@ import {
 import type {
   AtlasResponse,
   ConfidenceTier,
+  ExplainResponse,
   QueryResponse,
   RiskClass,
   RunsResponse,
@@ -263,6 +265,110 @@ describe("API client & environment configuration", () => {
     expect(runs.telemetry.planned).toBe(83);
     expect(runs.telemetry.concurrency).toBe(50);
     expect(runs.meta.master_cog_key).toContain("master_atlas.tif");
+  });
+
+  it("posts JSON to POST /v1/explain with AbortSignal and parses bilingual ExplainResponse", async () => {
+    const sampleExplain: ExplainResponse = {
+      city: "bengaluru",
+      active_run_id: "bengaluru-20261219-103424",
+      lang: "hi",
+      lat: 12.9369,
+      lon: 77.6685,
+      pixel_row: 688,
+      pixel_col: 488,
+      risk_class: "HIGH_SEASONAL_EXPANSION",
+      confidence_tier: "HIGH",
+      brief: {
+        headline: "हॉटस्पॉट-09 के पास उच्च मौसमी जल विस्तार",
+        summary: "मानसून में जल आवृत्ति 25.0% रही जबकि शुष्क मौसम में 0.0% रही।",
+        key_drivers: ["मानसून 25.0% बनाम शुष्क 0.0%", "निकटतम hotspot-09 0.17 किमी"],
+        recommendation: "मानसून पूर्व जल निकासी का निरीक्षण करें।",
+        spoken_script: "इस पिक्सल में मानसून के दौरान 25 प्रतिशत जलभराव देखा गया।",
+      },
+      audio_url: "https://test.s3.us-west-2.amazonaws.com/runs/1/briefs/688_488_hi.mp3",
+      audio_expires_in: 3600,
+      voice: {
+        id: "Kajal",
+        engine: "neural",
+        language_code: "hi-IN",
+      },
+      telemetry: {
+        total_ms: 420.5,
+        bedrock_ms: 280.1,
+        polly_ms: 120.4,
+        cache_hit: false,
+        model_id: "us.amazon.nova-lite-v1:0",
+      },
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(sampleExplain), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const controller = new AbortController();
+    const res = await explainPixel({
+      lat: 12.9369,
+      lon: 77.6685,
+      lang: "hi",
+      include_audio: true,
+      signal: controller.signal,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${getApiBaseUrl()}/v1/explain`,
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          lat: 12.9369,
+          lon: 77.6685,
+          city: "bengaluru",
+          lang: "hi",
+          include_audio: true,
+        }),
+      }),
+    );
+    expect(res.lang).toBe("hi");
+    expect(res.voice.id).toBe("Kajal");
+    expect(res.voice.language_code).toBe("hi-IN");
+    expect(res.telemetry.cache_hit).toBe(false);
+    expect(res.brief.headline).toContain("हॉटस्पॉट-09");
+
+    // Verify error handling on OUT_OF_BOUNDS and 502 INVALID_BRIEF_OUTPUT
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: "OUT_OF_BOUNDS",
+            message: "Outside grid",
+            bounds: { min_lon: 77.58, min_lat: 12.88, max_lon: 77.78, max_lat: 13.06 },
+          }),
+          { status: 400 },
+        ),
+      ),
+    );
+    await expect(
+      explainPixel({ lat: 12.5, lon: 77.6, lang: "en", include_audio: false }),
+    ).rejects.toBeInstanceOf(OutOfBoundsError);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ error: "INVALID_BRIEF_OUTPUT", message: "Bad JSON" }),
+          { status: 502 },
+        ),
+      ),
+    );
+    await expect(
+      explainPixel({ lat: 12.9369, lon: 77.6685, lang: "en", include_audio: true }),
+    ).rejects.toBeInstanceOf(AtlasApiError);
   });
 });
 

@@ -9,6 +9,11 @@ Parameters:
     MaxValue: 100
     Description: Maximum concurrent Distributed Map child executions (leaves headroom
       under 10-concurrency cap).
+  BedrockModelId:
+    Type: String
+    Default: us.amazon.nova-lite-v1:0
+    Description: Amazon Bedrock inference profile or model ID for the AI Hydrologist
+      brief.
 Globals:
   Function:
     Architectures:
@@ -249,10 +254,75 @@ Resources:
         - '*'
         AllowMethods:
         - GET
+        - POST
         - OPTIONS
         AllowHeaders:
         - Content-Type
         - Authorization
+  ExplainFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      DockerContext: /home/anshul-jain/zameentime
+      DockerTag: python3.12-v1
+      Dockerfile: backend/Dockerfile
+      SamResourceId: ExplainFunction
+    Properties:
+      PackageType: Image
+      Architectures:
+      - x86_64
+      MemorySize: 1024
+      Timeout: 30
+      Tracing: Active
+      ImageConfig:
+        Command:
+        - backend.lambdas.explain_api.handler
+      Environment:
+        Variables:
+          ATLAS_BUCKET:
+            Ref: AtlasBucket
+          ATLAS_TABLE:
+            Ref: AtlasTable
+          BEDROCK_MODEL_ID:
+            Ref: BedrockModelId
+      Policies:
+      - Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Action:
+          - s3:GetObject
+          Resource:
+            Fn::Sub: ${AtlasBucket.Arn}/runs/*
+        - Effect: Allow
+          Action:
+          - s3:PutObject
+          Resource:
+            Fn::Sub: ${AtlasBucket.Arn}/runs/*/briefs/*
+        - Effect: Allow
+          Action:
+          - dynamodb:GetItem
+          Resource:
+            Fn::GetAtt:
+            - AtlasTable
+            - Arn
+        - Effect: Allow
+          Action:
+          - bedrock:InvokeModel
+          Resource:
+          - arn:aws:bedrock:*::foundation-model/amazon.nova-*
+          - Fn::Sub: arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.amazon.nova-*
+        - Effect: Allow
+          Action:
+          - polly:SynthesizeSpeech
+          Resource: '*'
+      Events:
+        ExplainApi:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: AtlasHttpApi
+            Path: /v1/explain
+            Method: POST
+      ImageUri: plannerfunction:python3.12-v1
   ServeApiFunction:
     Type: AWS::Serverless::Function
     Metadata:

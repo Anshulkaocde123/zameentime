@@ -1,5 +1,7 @@
 import type {
   AtlasResponse,
+  ExplainLanguage,
+  ExplainResponse,
   OutOfBoundsBody,
   QueryResponse,
   RunsResponse,
@@ -107,4 +109,37 @@ export async function fetchRuns(
   const url = `${getApiBaseUrl()}/v1/runs?city=${encodeURIComponent(city)}`;
   const res = await fetch(url, { method: "GET", signal });
   return parseJsonOrThrow<RunsResponse>(res);
+}
+
+export interface ExplainPixelParams {
+  lat: number;
+  lon: number;
+  city?: string;
+  lang?: ExplainLanguage;
+  include_audio?: boolean;
+  signal?: AbortSignal;
+}
+
+export async function explainPixel({
+  lat,
+  lon,
+  city = "bengaluru",
+  lang = "en",
+  include_audio = true,
+  signal,
+}: ExplainPixelParams): Promise<ExplainResponse> {
+  const url = `${getApiBaseUrl()}/v1/explain`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      lat,
+      lon,
+      city,
+      lang,
+      include_audio,
+    }),
+    signal,
+  });
+  return parseJsonOrThrow<ExplainResponse>(res);
 }

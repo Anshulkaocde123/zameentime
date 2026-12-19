@@ -203,3 +203,44 @@ export interface CalibrationPreset {
   lat: number;
   lon: number;
 }
+
+export type ExplainLanguage = "en" | "hi";
+
+export interface ExplainBrief {
+  headline: string;
+  summary: string;
+  key_drivers: string[];
+  recommendation: string;
+  spoken_script: string;
+}
+
+export interface ExplainVoice {
+  id: string;
+  engine: string;
+  language_code: string;
+}
+
+export interface ExplainTelemetry {
+  total_ms: number;
+  bedrock_ms: number;
+  polly_ms: number;
+  cache_hit: boolean;
+  model_id: string;
+}
+
+export interface ExplainResponse {
+  city: string;
+  active_run_id: string;
+  lang: ExplainLanguage;
+  lat: number;
+  lon: number;
+  pixel_row: number;
+  pixel_col: number;
+  risk_class: RiskClass;
+  confidence_tier: ConfidenceTier;
+  brief: ExplainBrief;
+  audio_url: string | null;
+  audio_expires_in: number;
+  voice: ExplainVoice;
+  telemetry: ExplainTelemetry;
+}
