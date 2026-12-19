@@ -14,6 +14,6 @@ RUN dnf install -y expat && dnf clean all
 COPY backend/ ${LAMBDA_TASK_ROOT}/backend/
 
 # Build-time gate: fail fast locally if any native .so or module import is missing
-RUN python -c "import rasterio, scipy, pyproj, PIL; import backend.lambdas.planner, backend.lambdas.raster_worker, backend.lambdas.reducer; print('ALL HANDLERS IMPORTED OK')"
+RUN python -c "import rasterio, scipy, pyproj, PIL; import backend.lambdas.planner, backend.lambdas.raster_worker, backend.lambdas.reducer, backend.lambdas.serve_api; print('ALL HANDLERS IMPORTED OK')"
 
 CMD ["backend.lambdas.planner.handler"]

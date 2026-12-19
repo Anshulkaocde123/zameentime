@@ -241,6 +241,84 @@ Resources:
         - Arn
       Tracing:
         Enabled: true
+  AtlasHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+        - '*'
+        AllowMethods:
+        - GET
+        - OPTIONS
+        AllowHeaders:
+        - Content-Type
+        - Authorization
+  ServeApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      DockerContext: /home/anshul-jain/zameentime
+      DockerTag: python3.12-v1
+      Dockerfile: backend/Dockerfile
+      SamResourceId: ServeApiFunction
+    Properties:
+      PackageType: Image
+      Architectures:
+      - x86_64
+      MemorySize: 1024
+      Timeout: 30
+      Tracing: Active
+      ImageConfig:
+        Command:
+        - backend.lambdas.serve_api.handler
+      Environment:
+        Variables:
+          MAX_CONCURRENCY:
+            Ref: MaxConcurrency
+      Policies:
+      - Version: '2012-10-17'
+        Statement:
+        - Effect: Allow
+          Action:
+          - s3:GetObject
+          Resource:
+            Fn::Sub: ${AtlasBucket.Arn}/runs/*
+        - Effect: Allow
+          Action:
+          - dynamodb:GetItem
+          Resource:
+            Fn::GetAtt:
+            - AtlasTable
+            - Arn
+      Events:
+        HealthApi:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: AtlasHttpApi
+            Path: /v1/health
+            Method: GET
+        AtlasApi:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: AtlasHttpApi
+            Path: /v1/atlas
+            Method: GET
+        QueryApi:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: AtlasHttpApi
+            Path: /v1/query
+            Method: GET
+        RunsApi:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: AtlasHttpApi
+            Path: /v1/runs
+            Method: GET
+      ImageUri: plannerfunction:python3.12-v1
 Outputs:
   AtlasBucketName:
     Description: Private S3 bucket for Water Atlas manifests, masks, COGs, and PNG
@@ -256,3 +334,7 @@ Outputs:
     Description: ARN of the Water Atlas Distributed Map Step Functions state machine
     Value:
       Ref: WaterAtlasStateMachine
+  ApiBaseUrl:
+    Description: Base URL for the Water Atlas HTTP API v2 Serve Plane
+    Value:
+      Fn::Sub: https://${AtlasHttpApi}.execute-api.${AWS::Region}.amazonaws.com
