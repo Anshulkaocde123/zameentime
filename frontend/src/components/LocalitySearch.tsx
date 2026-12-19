@@ -302,9 +302,9 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
   const showDropdown = isOpen && (Boolean(parsedCoords) || matches.length > 0 || query.trim().length > 0);
 
   return (
-    <div ref={rootRef} className="pointer-events-auto relative w-48 sm:w-60 md:w-68">
-      <div className="flex items-center gap-1.5 rounded-full border border-slate-700/85 bg-slate-950/90 px-3 py-1.5 shadow-lg backdrop-blur-xl transition focus-within:border-cyan-400/65 focus-within:shadow-[0_0_16px_rgba(34,211,238,0.16)]">
-        <Search className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+    <div ref={rootRef} className="pointer-events-auto relative w-full">
+      <div className="flex items-center gap-2 rounded-lg border border-white/[0.09] bg-[#1A1F27] px-2.5 py-2 transition focus-within:border-white/25 focus-within:ring-2 focus-within:ring-white/25">
+        <Search className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
         <input
           ref={inputRef}
           type="text"
@@ -320,8 +320,8 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
             setIsOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Locality or lat, lon…"
-          className="w-full bg-transparent text-xs text-slate-100 placeholder-slate-400 focus:outline-none"
+          placeholder="Search a Bengaluru area, lake, or paste lat, lon..."
+          className="w-full bg-transparent text-xs text-[#F3F4F6] placeholder-[#9CA3AF] focus:outline-none"
         />
         {query ? (
           <button
@@ -332,9 +332,9 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
               inputRef.current?.focus();
             }}
             aria-label="Clear locality search"
-            className="rounded-full p-0.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+            className="cursor-pointer rounded-md p-0.5 text-[#9CA3AF] transition hover:bg-white/10 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
           >
-            <X className="h-3 w-3" />
+            <X className="h-3.5 w-3.5" />
           </button>
         ) : null}
       </div>
@@ -344,7 +344,7 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
           id="bengaluru-locality-listbox"
           role="listbox"
           aria-label="Bengaluru locality matches"
-          className="zt-scroll absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-slate-700/90 bg-slate-950/95 p-1 shadow-[0_20px_50px_rgba(0,0,0,0.8)] backdrop-blur-xl"
+          className="zt-scroll absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-white/[0.09] bg-[#12151A]/95 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.65)] backdrop-blur-md"
         >
           {parsedCoords ? (
             <button
@@ -352,13 +352,13 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
               role="option"
               aria-selected={true}
               onClick={() => selectCoords(parsedCoords.lat, parsedCoords.lon)}
-              className="flex w-full items-center justify-between rounded-lg bg-cyan-500/15 px-2.5 py-2 text-left text-xs text-cyan-100 transition hover:bg-cyan-500/25"
+              className="flex w-full cursor-pointer items-center justify-between rounded-lg bg-[#1A1F27] px-2.5 py-2 text-left text-xs text-[#F3F4F6] transition hover:bg-[#252B36] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
               <span className="flex items-center gap-2 font-medium">
-                <Crosshair className="h-3.5 w-3.5 text-cyan-400" />
+                <Crosshair className="h-3.5 w-3.5 text-[#F3F4F6]" />
                 <span>Jump to coordinates</span>
               </span>
-              <span className="font-mono text-[10.5px] text-cyan-300">
+              <span className="font-mono text-[11px] tabular-nums text-[#9CA3AF]">
                 {parsedCoords.lat.toFixed(4)}, {parsedCoords.lon.toFixed(4)}
               </span>
             </button>
@@ -373,10 +373,10 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
                   aria-selected={active}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => selectLocality(loc)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition ${
+                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
                     active
-                      ? "bg-cyan-500/18 text-cyan-100"
-                      : "text-slate-200 hover:bg-slate-800/70"
+                      ? "bg-[#252B36] text-[#F3F4F6]"
+                      : "text-[#F3F4F6] hover:bg-[#1A1F27]"
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2">
@@ -386,23 +386,24 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
                           ? "text-blue-400"
                           : loc.category === "Tech Corridor"
                             ? "text-amber-400"
-                            : "text-cyan-400"
+                            : "text-[#9CA3AF]"
                       }`}
                     />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-medium">{loc.name}</div>
-                      <div className="text-[10px] text-slate-400">{loc.category}</div>
+                      <div className="text-[11px] text-[#9CA3AF]">{loc.category}</div>
                     </div>
                   </div>
-                  <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                  <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[#9CA3AF]">
                     {loc.lat.toFixed(3)}, {loc.lon.toFixed(3)}
                   </span>
                 </button>
               );
             })
           ) : (
-            <div className="px-3 py-2 text-xs text-slate-400">
-              No matching Bengaluru locality. Try pasting <span className="font-mono text-slate-300">lat, lon</span>.
+            <div className="px-3 py-2 text-xs text-[#9CA3AF]">
+              No matching Bengaluru area. Try pasting{" "}
+              <span className="font-mono text-[#F3F4F6]">lat, lon</span>.
             </div>
           )}
         </div>

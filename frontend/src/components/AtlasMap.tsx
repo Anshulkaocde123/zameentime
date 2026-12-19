@@ -89,7 +89,6 @@ interface AtlasMapProps {
   flyTarget: FlyTarget | null;
   onMapClick: (lat: number, lon: number) => void;
   onHotspotSelect: (lat: number, lon: number, id: string) => void;
-  leftSidebarOpen: boolean;
   rightInspectorOpen: boolean;
 }
 
@@ -103,7 +102,6 @@ export function AtlasMap({
   flyTarget,
   onMapClick,
   onHotspotSelect,
-  leftSidebarOpen,
   rightInspectorOpen,
 }: AtlasMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -226,10 +224,10 @@ export function AtlasMap({
         type: "line",
         source: "coverage-grid",
         paint: {
-          "line-color": "#22d3ee",
-          "line-width": 1.5,
+          "line-color": "#9CA3AF",
+          "line-width": 1.25,
           "line-dasharray": [4, 4],
-          "line-opacity": 0.65,
+          "line-opacity": 0.45,
         },
       });
     }
@@ -441,11 +439,11 @@ export function AtlasMap({
     });
   }, [flyTarget, mapLoaded]);
 
-  const leftOffsetPx = leftSidebarOpen ? 344 : 20;
-  const rightOffsetPx = rightInspectorOpen ? 400 : 20;
+  const leftOffsetPx = 16;
+  const rightOffsetPx = rightInspectorOpen ? 404 : 16;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#060911]">
+    <div className="relative h-full w-full overflow-hidden bg-[#0A0C0F]">
       <div
         ref={containerRef}
         className="h-full w-full"

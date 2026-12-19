@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LeftSidebar } from "../components/LeftSidebar";
+import { MapDock } from "../components/MapDock";
 import { PinInspector } from "../components/PinInspector";
 import { SystemXRayModal } from "../components/SystemXRayModal";
 import type { ExplainResponse, QueryResponse, RunsResponse } from "../types/atlas";
@@ -178,12 +178,9 @@ describe("PinInspector AI Hydrologist Brief panel", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("renders plain-English LeftSidebar labels with 85% default opacity and non-clipped SystemXRayModal", async () => {
+  it("renders MapDock plain-English labels with 85% default opacity and SystemXRayModal", async () => {
     render(
-      <LeftSidebar
-        isOpen={true}
-        onToggleOpen={() => {}}
-        activeRunId="bengaluru-20261219-103424"
+      <MapDock
         viewMode="heatmap"
         layerVisibility={{
           seasonal_expansion: true,
@@ -193,17 +190,21 @@ describe("PinInspector AI Hydrologist Brief panel", () => {
         onToggleLayer={() => {}}
         masterOpacity={85}
         onOpacityChange={() => {}}
-        presets={[]}
-        selectedPresetKey={null}
-        onSelectPreset={() => {}}
         hotspots={[]}
         selectedHotspotId={null}
         onSelectHotspot={() => {}}
       />,
     );
 
-    expect(screen.getByText("Monsoon Water Surge")).toBeInTheDocument();
-    expect(screen.getByText("+12% or more")).toBeInTheDocument();
+    expect(screen.getByText("Moderate")).toBeInTheDocument();
+    expect(screen.getByText("High Surge")).toBeInTheDocument();
+    expect(screen.getByText("Permanent Water")).toBeInTheDocument();
+    expect(screen.queryByText("Overlay Opacity")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Layers$/i }));
+    expect(screen.getByText("Monsoon Water Surge (+12%+)")).toBeInTheDocument();
+    expect(screen.getByText("Cloud-Obscured Areas")).toBeInTheDocument();
+    expect(screen.getByText("Overlay Opacity")).toBeInTheDocument();
     expect(screen.getByText("85%")).toBeInTheDocument();
 
     const runsPayload: RunsResponse = {

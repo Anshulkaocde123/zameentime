@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+:root {
+  --zt-canvas: #0a0c0f;
+  --zt-panel: rgba(18, 21, 26, 0.92);
+  --zt-card: #1a1f27;
+  --zt-border: rgba(255, 255, 255, 0.09);
+  --zt-text-primary: #f3f4f6;
+  --zt-text-secondary: #9ca3af;
+}
+
 @layer base {
   html,
   body,
@@ -8,15 +17,27 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    background-color: #060911;
-    color: #f1f5f9;
+    background-color: #0a0c0f;
+    color: #f3f4f6;
     font-family:
       "Inter",
-      ui-sans-serif,
       system-ui,
       -apple-system,
       BlinkMacSystemFont,
       "Segoe UI",
+      sans-serif;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-heading {
+    font-family:
+      "Plus Jakarta Sans",
+      "Inter",
+      system-ui,
+      -apple-system,
       sans-serif;
   }
 
@@ -25,11 +46,22 @@
       "JetBrains Mono",
       "SFMono-Regular",
       ui-monospace,
-      SFMono-Regular,
       Menlo,
       Monaco,
       Consolas,
       monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button,
+  [role="button"],
+  [role="switch"],
+  [role="option"] {
+    cursor: pointer;
   }
 }
 
@@ -43,41 +75,79 @@
 }
 
 .zt-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.24);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 9999px;
 }
 
 .zt-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(34, 211, 238, 0.45);
+  background: rgba(255, 255, 255, 0.28);
 }
 
 @keyframes zt-ping {
   0% {
     transform: scale(0.75);
-    opacity: 0.9;
+    opacity: 0.75;
   }
   75%,
   100% {
-    transform: scale(2.1);
+    transform: scale(2);
     opacity: 0;
   }
 }
 
 .zt-pin-pulse {
-  animation: zt-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  animation: zt-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
-/* Override MapLibre default attribution styling for dark mission-control theme */
+@media (prefers-reduced-motion: reduce) {
+  .zt-pin-pulse {
+    animation: none !important;
+    opacity: 0.35;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Editorial dark cartography overrides for MapLibre controls */
+.maplibregl-ctrl-group {
+  background: rgba(18, 21, 26, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4) !important;
+  backdrop-filter: blur(12px);
+}
+
+.maplibregl-ctrl-group button {
+  background-color: transparent !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  cursor: pointer;
+}
+
+.maplibregl-ctrl-group button span {
+  filter: invert(1) brightness(0.92);
+}
+
+.maplibregl-ctrl-bottom-left {
+  bottom: 64px !important;
+  left: 6px !important;
+}
+
 .maplibregl-ctrl-attrib {
-  background: rgba(6, 9, 17, 0.72) !important;
-  color: rgba(148, 163, 184, 0.85) !important;
+  background: rgba(10, 12, 15, 0.78) !important;
+  color: #9ca3af !important;
   border-top-left-radius: 6px !important;
   font-size: 10px !important;
   backdrop-filter: blur(6px);
 }
 
 .maplibregl-ctrl-attrib a {
-  color: rgba(103, 232, 249, 0.85) !important;
+  color: #d1d5db !important;
 }
 
 .maplibregl-ctrl-bottom-right {

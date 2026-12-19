@@ -2,9 +2,9 @@ export function createTargetPinElement(): HTMLDivElement {
   const wrapper = document.createElement("div");
   wrapper.className = "pointer-events-none relative flex items-center justify-center";
   wrapper.innerHTML = `
-    <span class="zt-pin-pulse absolute h-8 w-8 rounded-full border border-cyan-400/70 bg-cyan-400/20"></span>
-    <span class="relative flex h-4 w-4 items-center justify-center rounded-full border-2 border-cyan-300 bg-slate-950/90 shadow-[0_0_12px_rgba(34,211,238,0.9)]">
-      <span class="h-1.5 w-1.5 rounded-full bg-cyan-300"></span>
+    <span class="zt-pin-pulse absolute h-8 w-8 rounded-full border border-white/50 bg-white/15"></span>
+    <span class="relative flex h-4 w-4 items-center justify-center rounded-full border-2 border-white bg-[#12151A]/95 shadow-md">
+      <span class="h-1.5 w-1.5 rounded-full bg-white"></span>
     </span>
   `;
   return wrapper;
@@ -18,7 +18,7 @@ export function createHotspotBadgeElement(
   btn.type = "button";
   btn.textContent = rankLabel;
   btn.className = isSelected
-    ? "cursor-pointer rounded border border-amber-300 bg-amber-500/90 px-1 py-0.5 font-mono text-[9px] font-bold leading-none text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.7)]"
-    : "cursor-pointer rounded border border-amber-400/50 bg-slate-950/85 px-1 py-0.5 font-mono text-[9px] font-semibold leading-none text-amber-300 shadow backdrop-blur-sm hover:border-amber-300 hover:bg-amber-500/20";
+    ? "cursor-pointer rounded border border-amber-300/80 bg-amber-400 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-none tabular-nums text-[#0A0C0F] shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+    : "cursor-pointer rounded border border-white/15 bg-[#12151A]/92 px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none tabular-nums text-[#F3F4F6] shadow backdrop-blur-sm hover:border-white/35 hover:bg-[#1A1F27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40";
   return btn;
 }

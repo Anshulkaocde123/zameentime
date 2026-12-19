@@ -212,10 +212,10 @@ export function CurtainSwipeLayer({
         type: "line",
         source: GRID_SOURCE_ID,
         paint: {
-          "line-color": "#22d3ee",
-          "line-width": 1.5,
+          "line-color": "#9CA3AF",
+          "line-width": 1.25,
           "line-dasharray": [4, 4],
-          "line-opacity": 0.6,
+          "line-opacity": 0.45,
         },
       });
     }
@@ -361,10 +361,11 @@ export function CurtainSwipeLayer({
     }
   };
 
-  const dryBadge = formatSceneBadgeLabel(
+  const rawDryLabel = formatSceneBadgeLabel(
     atlas.summary?.clearest_dry_scene,
-    "Dry · Apr 2025",
+    "Dry Season · Apr 2025",
   );
+  const dryBadge = rawDryLabel.replace(/^Dry\b(?!\s+Season)/, "Dry Season");
   const monsoonBadge = formatSceneBadgeLabel(
     atlas.summary?.clearest_monsoon_scene,
     "Monsoon · Oct 2026",
@@ -380,12 +381,12 @@ export function CurtainSwipeLayer({
       />
 
       <div
-        className="pointer-events-none fixed top-16 z-20 transition-all duration-200"
+        className="pointer-events-none fixed top-[184px] z-20 transition-all duration-200"
         style={{ left: `${leftOffsetPx}px` }}
       >
-        <div className="flex items-center gap-2 rounded-full border border-amber-400/40 bg-slate-950/85 px-3 py-1.5 text-xs font-medium text-amber-200 shadow-lg backdrop-blur-md">
+        <div className="flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-3 py-1.5 text-xs font-medium tabular-nums text-[#F3F4F6] shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md">
           <span className="h-2 w-2 rounded-full bg-amber-400" />
-          <span className="font-mono tracking-tight">{dryBadge}</span>
+          <span className="tracking-tight">{dryBadge}</span>
         </div>
       </div>
 
@@ -393,9 +394,9 @@ export function CurtainSwipeLayer({
         className="pointer-events-none fixed top-16 z-20 transition-all duration-200"
         style={{ right: `${rightOffsetPx}px` }}
       >
-        <div className="flex items-center gap-2 rounded-full border border-cyan-400/40 bg-slate-950/85 px-3 py-1.5 text-xs font-medium text-cyan-200 shadow-lg backdrop-blur-md">
-          <span className="h-2 w-2 rounded-full bg-cyan-400" />
-          <span className="font-mono tracking-tight">{monsoonBadge}</span>
+        <div className="flex items-center gap-2 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-3 py-1.5 text-xs font-medium tabular-nums text-[#F3F4F6] shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md">
+          <span className="h-2 w-2 rounded-full bg-blue-400" />
+          <span className="tracking-tight">{monsoonBadge}</span>
         </div>
       </div>
 
@@ -403,7 +404,7 @@ export function CurtainSwipeLayer({
         className="pointer-events-none fixed inset-y-0 z-20"
         style={{ left: `${splitPct}%` }}
       >
-        <div className="h-full w-0.5 -translate-x-1/2 bg-gradient-to-b from-cyan-400/40 via-cyan-300 to-cyan-400/40 shadow-[0_0_18px_rgba(34,211,238,0.85)]" />
+        <div className="h-full w-px -translate-x-1/2 bg-white/55 shadow-[0_0_8px_rgba(0,0,0,0.65)]" />
 
         <div
           role="slider"
@@ -414,9 +415,13 @@ export function CurtainSwipeLayer({
           aria-valuenow={Math.round(splitPct)}
           onPointerDown={handlePointerDown}
           onKeyDown={handleKeyDown}
-          className="pointer-events-auto touch-none absolute top-1/2 flex h-12 w-8 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full border border-cyan-300/75 bg-slate-950/90 text-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.45)] backdrop-blur-md transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+          className="pointer-events-auto touch-none absolute top-1/2 flex h-11 w-8 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full border border-white/25 bg-[#12151A]/95 text-[#F3F4F6] shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
         >
           <MoveHorizontal className="h-4 w-4" />
+        </div>
+
+        <div className="pointer-events-none absolute left-1/2 top-[calc(50%+30px)] -translate-x-1/2 whitespace-nowrap rounded-full border border-white/[0.09] bg-[#12151A]/90 px-2.5 py-0.5 text-[11px] font-medium text-[#9CA3AF] shadow-md backdrop-blur-md">
+          Drag to compare
         </div>
       </div>
     </>

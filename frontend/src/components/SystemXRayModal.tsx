@@ -112,26 +112,26 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#080d17] shadow-[0_25px_70px_rgba(0,0,0,0.85)]"
+        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#12151A] shadow-[0_24px_64px_rgba(0,0,0,0.8)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Header */}
-        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-slate-800 bg-[#080d17] px-5 py-3.5">
+        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-white/10 bg-[#12151A] px-5 py-3.5">
           <div>
             <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-cyan-400" />
-              <h2 className="text-sm font-semibold tracking-tight text-slate-100">
-                System X-Ray · Live AWS Batch & Serve-Plane Telemetry
+              <Cpu className="h-4 w-4 text-[#9CA3AF]" />
+              <h2 className="font-heading text-sm font-semibold tracking-tight text-[#F3F4F6]">
+                System X-Ray · Live AWS Batch &amp; Serve-Plane Telemetry
               </h2>
               {runsData ? (
-                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] tabular-nums text-emerald-300">
                   {runsData.active_run_id}
                 </span>
               ) : null}
             </div>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Verified DynamoDB <code className="font-mono text-slate-300">RUN#META</code> +{" "}
-              <code className="font-mono text-slate-300">GET /v1/runs</code>
+            <p className="mt-0.5 text-xs text-[#9CA3AF]">
+              Verified DynamoDB <code className="font-mono text-[#F3F4F6]">RUN#META</code> +{" "}
+              <code className="font-mono text-[#F3F4F6]">GET /v1/runs</code>
             </p>
           </div>
 
@@ -140,7 +140,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               type="button"
               onClick={() => setRefreshNonce((n) => n + 1)}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition hover:border-white/25 hover:bg-[#232933] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh</span>
@@ -149,7 +149,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               type="button"
               onClick={onClose}
               aria-label="Close System X-Ray modal"
-              className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition hover:border-slate-700 hover:text-slate-100"
+              className="cursor-pointer rounded-lg border border-white/10 bg-[#1A1F27] p-1.5 text-[#9CA3AF] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
               <X className="h-4 w-4" />
             </button>
@@ -162,87 +162,88 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
           className="zt-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-5 pt-4"
         >
           {loading && !runsData ? (
-            <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-300">
-              <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
+            <div className="flex h-48 items-center justify-center gap-2 text-sm text-[#9CA3AF]">
+              <Loader2 className="h-5 w-5 animate-spin text-[#F3F4F6]" />
               <span>Fetching pipeline telemetry from AWS us-west-2…</span>
             </div>
           ) : error && !runsData ? (
-            <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
+            <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-4 text-xs text-rose-200">
               {error}
             </div>
           ) : runsData && tel ? (
             <>
               {/* Live KPI Strip */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Scenes Planned
                   </div>
-                  <div className="mt-1 font-mono text-2xl font-bold text-slate-100">
+                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#F3F4F6]">
                     {tel.planned}
                   </div>
-                  <div className="mt-1 text-[10px] text-slate-400">
+                  <div className="mt-1 text-[10px] tabular-nums text-[#9CA3AF]">
                     {tel.processed} processed · {tel.skipped_cloudy} cloudy
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Archive Scanned
                   </div>
-                  <div className="mt-1 font-mono text-2xl font-bold text-cyan-300">
-                    {tel.archive_gb_scanned.toFixed(2)} <span className="text-sm font-semibold">GB</span>
+                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#F3F4F6]">
+                    {tel.archive_gb_scanned.toFixed(2)}{" "}
+                    <span className="text-sm font-semibold text-[#9CA3AF]">GB</span>
                   </div>
-                  <div className="mt-1 text-[10px] text-slate-400">
+                  <div className="mt-1 text-[10px] text-[#9CA3AF]">
                     Sentinel-2 L2A STAC COGs
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Bands Skipped (SCL)
                   </div>
-                  <div className="mt-1 font-mono text-2xl font-bold text-emerald-300">
+                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-300">
                     {tel.bands_saved_by_scl_pushdown}
                   </div>
-                  <div className="mt-1 text-[10px] text-slate-400">
+                  <div className="mt-1 text-[10px] text-[#9CA3AF]">
                     Spectral bands saved by pushdown
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Concurrency
                   </div>
-                  <div className="mt-1 font-mono text-2xl font-bold text-amber-300">
+                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-amber-300">
                     {tel.concurrency}x
                   </div>
-                  <div className="mt-1 text-[10px] text-slate-400">
+                  <div className="mt-1 text-[10px] tabular-nums text-[#9CA3AF]">
                     {tel.total_worker_seconds.toFixed(1)}s worker-sec
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Mean Worker
                   </div>
-                  <div className="mt-1 font-mono text-2xl font-bold text-slate-100">
+                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#F3F4F6]">
                     {(tel.mean_worker_ms / 1000).toFixed(2)}s
                   </div>
-                  <div className="mt-1 font-mono text-[10px] text-slate-400">
+                  <div className="mt-1 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
                     {tel.mean_worker_ms.toFixed(1)} ms avg
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                  <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Failures
                   </div>
-                  <div className="mt-1 flex items-center gap-1.5 font-mono text-2xl font-bold text-emerald-300">
+                  <div className="mt-1 flex items-center gap-1.5 font-mono text-2xl font-bold tabular-nums text-emerald-300">
                     <CheckCircle2 className="h-5 w-5" />
                     <span>{tel.failed}</span>
                   </div>
-                  <div className="mt-1 font-mono text-[10px] text-slate-400">
+                  <div className="mt-1 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
                     /v1/runs {runsData.serve_ms.toFixed(2)} ms
                   </div>
                 </div>
@@ -251,14 +252,14 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               {/* FinOps & Well-Architected Unit Economics Strip */}
               <section
                 aria-label="FinOps and Well-Architected Unit Economics"
-                className="rounded-xl border border-emerald-500/25 bg-emerald-950/15 p-3.5"
+                className="rounded-xl border border-white/10 bg-[#1A1F27] p-3.5"
               >
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
                     <Coins className="h-3.5 w-3.5 text-emerald-400" />
                     <span>FinOps &amp; Well-Architected Unit Economics</span>
                   </div>
-                  <span className="font-mono text-[10px] text-slate-400">
+                  <span className="font-mono text-[10px] tabular-nums text-[#9CA3AF]">
                     us-west-2 · EventBridge + SQS DLQ + CW Alarms
                   </span>
                 </div>
@@ -266,12 +267,14 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   {FINOPS_ECONOMICS.map((item) => (
                     <div
                       key={item.metric}
-                      className="rounded-lg border border-slate-800/90 bg-slate-950/75 px-3 py-2"
+                      className="rounded-lg border border-white/10 bg-[#12151A] px-3 py-2"
                     >
-                      <div className={`font-mono text-xs font-bold ${item.accentClass}`}>
+                      <div
+                        className={`font-mono text-xs font-bold tabular-nums ${item.accentClass}`}
+                      >
                         {item.metric}
                       </div>
-                      <div className="mt-0.5 text-[10.5px] leading-snug text-slate-400">
+                      <div className="mt-0.5 text-[10.5px] leading-snug text-[#9CA3AF]">
                         {item.detail}
                       </div>
                     </div>
@@ -280,19 +283,19 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               </section>
 
               {/* Architectural Flow Pills */}
-              <div className="rounded-xl border border-slate-800/90 bg-slate-900/50 p-3.5">
-                <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <Database className="h-3.5 w-3.5 text-cyan-400" />
-                  <span>Serverless Monoid & MVCC Architecture</span>
+              <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3.5">
+                <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
+                  <Database className="h-3.5 w-3.5 text-[#9CA3AF]" />
+                  <span>Serverless Monoid &amp; MVCC Architecture</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {ARCHITECTURE_STEPS.map((step, idx) => (
                     <div key={step} className="flex items-center gap-1.5">
-                      <span className="rounded-md border border-cyan-500/30 bg-cyan-500/8 px-2.5 py-1 font-mono text-[11px] text-cyan-200">
+                      <span className="rounded-md border border-white/10 bg-[#12151A] px-2.5 py-1 font-mono text-[11px] text-[#F3F4F6]">
                         {step}
                       </span>
                       {idx < ARCHITECTURE_STEPS.length - 1 ? (
-                        <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
+                        <ArrowRight className="h-3.5 w-3.5 text-[#9CA3AF]" />
                       ) : null}
                     </div>
                   ))}
@@ -300,16 +303,16 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               </div>
 
               {/* 5-Point Ground-Truth Calibration Table */}
-              <div className="overflow-hidden rounded-xl border border-slate-800/90 bg-slate-900/50">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              <div className="overflow-hidden rounded-xl border border-white/10 bg-[#1A1F27]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
+                  <h3 className="font-heading text-xs font-semibold uppercase tracking-wider text-[#F3F4F6]">
                     5-Point Ground-Truth Calibration Validation
                   </h3>
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-slate-400">
-                    <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-amber-200">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
+                    <span className="rounded border border-white/10 bg-[#12151A] px-2 py-0.5 text-amber-300">
                       {formatSceneBadgeLabel(runsData.meta.clearest_dry_scene, "Dry")}
                     </span>
-                    <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-cyan-200">
+                    <span className="rounded border border-white/10 bg-[#12151A] px-2 py-0.5 text-[#F3F4F6]">
                       {formatSceneBadgeLabel(
                         runsData.meta.clearest_monsoon_scene,
                         "Monsoon",
@@ -320,7 +323,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-800/80 bg-slate-950/60 text-[10px] uppercase tracking-wider text-slate-400">
+                    <thead className="border-b border-white/10 bg-[#12151A] text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                       <tr>
                         <th className="px-4 py-2.5">Landmark</th>
                         <th className="px-3 py-2.5">Grid Cell</th>
@@ -330,7 +333,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                         <th className="px-4 py-2.5">2023–2026 Monsoon Trajectory</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800/60">
+                    <tbody className="divide-y divide-white/[0.07]">
                       {calibrationEntries.map(([key, stats]) => {
                         const mFreq = stats.monsoon_freq ?? 0;
                         const dFreq = stats.dry_freq ?? 0;
@@ -338,38 +341,38 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                         return (
                           <tr
                             key={key}
-                            className="transition hover:bg-slate-800/35"
+                            className="transition hover:bg-white/[0.04]"
                           >
                             <td className="px-4 py-2.5">
-                              <div className="font-medium text-slate-100">
+                              <div className="font-medium text-[#F3F4F6]">
                                 {formatCalibrationName(key)}
                               </div>
-                              <div className="font-mono text-[10px] text-slate-500">
+                              <div className="font-mono text-[10px] tabular-nums text-[#9CA3AF]">
                                 {stats.lat.toFixed(4)}, {stats.lon.toFixed(4)}
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 font-mono text-[11px] text-slate-300">
+                            <td className="px-3 py-2.5 font-mono text-[11px] tabular-nums text-[#F3F4F6]">
                               r{stats.row ?? "-"}, c{stats.col ?? "-"}
                             </td>
-                            <td className="px-3 py-2.5 font-mono">
-                              <span className="font-semibold text-cyan-300">
+                            <td className="px-3 py-2.5 font-mono tabular-nums">
+                              <span className="font-semibold text-[#F3F4F6]">
                                 {formatPercent(mFreq)}
                               </span>
-                              <span className="ml-1.5 text-[10px] text-slate-400">
+                              <span className="ml-1.5 text-[10px] text-[#9CA3AF]">
                                 ({stats.monsoon_water_count ?? 0}/
                                 {stats.monsoon_valid_count ?? 0})
                               </span>
                             </td>
-                            <td className="px-3 py-2.5 font-mono">
+                            <td className="px-3 py-2.5 font-mono tabular-nums">
                               <span className="font-semibold text-blue-300">
                                 {formatPercent(dFreq)}
                               </span>
-                              <span className="ml-1.5 text-[10px] text-slate-400">
+                              <span className="ml-1.5 text-[10px] text-[#9CA3AF]">
                                 ({stats.dry_water_count ?? 0}/
                                 {stats.dry_valid_count ?? 0})
                               </span>
                             </td>
-                            <td className="px-3 py-2.5 font-mono text-[11px] text-slate-300">
+                            <td className="px-3 py-2.5 font-mono text-[11px] tabular-nums text-[#F3F4F6]">
                               {formatWilsonRange(mCi)}
                             </td>
                             <td className="px-4 py-2.5">
@@ -379,10 +382,10 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                                   return (
                                     <span
                                       key={yr}
-                                      className="rounded border border-slate-700/80 bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+                                      className="rounded border border-white/10 bg-[#12151A] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#9CA3AF]"
                                     >
                                       {yr}:{" "}
-                                      <span className="text-cyan-300">
+                                      <span className="text-[#F3F4F6]">
                                         {yp && yp.valid > 0
                                           ? `${Math.round(yp.freq * 100)}%`
                                           : "N/A"}
@@ -400,7 +403,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
                 <span>
                   Master COG: {runsData.meta.master_cog_key ?? "master_atlas.tif"}
                 </span>

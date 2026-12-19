@@ -32,7 +32,7 @@ function makeAtlasPayload() {
     active_run_id: "bengaluru-20261219-123230",
     updated_at: "2026-12-19T12:32:57+00:00",
     serve_ms: 9.2,
-    overlay_expires_in: 3600,
+    overlay_expires_in: 21600,
     overlay_corners: {
       top_left: [77.578, 13.062],
       top_right: [77.782, 13.062],
@@ -46,7 +46,20 @@ function makeAtlasPayload() {
       rgb_dry_best: "https://example.s3.amazonaws.com/dry.png",
       rgb_monsoon_best: "https://example.s3.amazonaws.com/monsoon.png",
     },
-    hotspots: [],
+    hotspots: [
+      {
+        id: "hotspot-01",
+        area_hectares: 42.5,
+        centroid_lat: 12.935,
+        centroid_lon: 77.669,
+        mean_dry_freq: 0.02,
+        mean_monsoon_freq: 0.45,
+        mean_seasonal_delta: 0.43,
+        mean_valid_passes: 25.5,
+        wilson_ci_low: 0.4,
+        wilson_ci_high: 0.5,
+      },
+    ],
     calibration_points: {},
     summary: {
       run_id: "bengaluru-20261219-123230",
@@ -107,7 +120,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-describe("LocalitySearch & URL Permalink Sync", () => {
+describe("LocalitySearch, Floating Shell, & URL Permalink Sync", () => {
   it("contains 24 Bengaluru landmarks strictly inside the coverage grid and supports autocomplete + raw lat, lon", () => {
     expect(BENGALURU_LOCALITIES).toHaveLength(24);
     for (const loc of BENGALURU_LOCALITIES) {
@@ -126,9 +139,9 @@ describe("LocalitySearch & URL Permalink Sync", () => {
     const onSelect = vi.fn();
     render(<LocalitySearch onSelectLocation={onSelect} />);
 
-    const input = screen.getByRole("combobox", {
-      name: /Search Bengaluru locality or paste coordinates/i,
-    });
+    const input = screen.getByPlaceholderText(
+      "Search a Bengaluru area, lake, or paste lat, lon...",
+    );
 
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Indiranagar" } });
@@ -177,7 +190,9 @@ describe("LocalitySearch & URL Permalink Sync", () => {
       ).toBe(true);
     });
 
-    const swipeBtn = screen.getByRole("button", { name: /RGB Curtain Swipe/i });
+    const swipeBtn = screen.getByRole("button", {
+      name: /Before \/ After Satellite/i,
+    });
     expect(swipeBtn).toHaveAttribute("aria-pressed", "true");
     expect(atlasMapPropsLog[0]?.viewMode).toBe("swipe");
     expect(atlasMapPropsLog[0]?.flyTarget).toMatchObject({
@@ -189,7 +204,7 @@ describe("LocalitySearch & URL Permalink Sync", () => {
     atlasMapPropsLog.length = 0;
     fetchMock.mockClear();
 
-    // Default load with no query params -> Bellandur Lake (12.9369, 77.6685) & heatmap
+    // Default load with no query params -> Bellandur Lake (12.9369, 77.6685) & Flood Risk Map
     window.history.replaceState(null, "", "/");
     render(<App />);
 
@@ -201,9 +216,105 @@ describe("LocalitySearch & URL Permalink Sync", () => {
       ).toBe(true);
     });
 
-    const heatmapBtn = screen.getByRole("button", { name: /Atlas Heatmap/i });
+    const heatmapBtn = screen.getByRole("button", { name: /Flood Risk Map/i });
     expect(heatmapBtn).toHaveAttribute("aria-pressed", "true");
     expect(atlasMapPropsLog[0]?.viewMode).toBe("heatmap");
     expect(atlasMapPropsLog[0]?.flyTarget).toBeNull();
+  });
+
+  it("renders floating command card starter chips, plain-English mode toggle, MapDock popovers, and onboarding dismissal", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/v1/atlas")) {
+        return new Response(JSON.stringify(makeAtlasPayload()), { status: 200 });
+      }
+      if (url.includes("/v1/query")) {
+        const parsed = new URL(url);
+        const lat = Number(parsed.searchParams.get("lat"));
+        const lon = Number(parsed.searchParams.get("lon"));
+        return new Response(JSON.stringify(makeQueryPayload(lat, lon)), {
+          status: 200,
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    // Top-left command card header + AWS X-Ray pill
+    expect(screen.getByText("Bengaluru Winter Flood Check")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("AWS X-Ray · 9.2ms")).toBeInTheDocument();
+    });
+
+    // First-visit onboarding pill appears initially
+    expect(
+      screen.getByText(
+        "Click anywhere in Bengaluru or pick an area above to check 4-year monsoon risk",
+      ),
+    ).toBeInTheDocument();
+
+    // Starter chips fly & query and auto-dismiss onboarding
+    const ulsoorChip = screen.getByRole("button", { name: /Ulsoor · Lake Zone/i });
+    const indiraChip = screen.getByRole("button", { name: /Indiranagar · Dry Safe/i });
+    expect(
+      screen.getByRole("button", { name: /Bellandur · Flood Risk/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(ulsoorChip);
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some((call) =>
+          String(call[0]).includes("lat=12.981800&lon=77.620300"),
+        ),
+      ).toBe(true);
+    });
+    expect(
+      screen.queryByText(
+        "Click anywhere in Bengaluru or pick an area above to check 4-year monsoon risk",
+      ),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(indiraChip);
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some((call) =>
+          String(call[0]).includes("lat=12.978400&lon=77.640800"),
+        ),
+      ).toBe(true);
+    });
+
+    // Mode toggle: Flood Risk Map <-> Before / After Satellite
+    const swipeBtn = screen.getByRole("button", {
+      name: /Before \/ After Satellite/i,
+    });
+    fireEvent.click(swipeBtn);
+    expect(swipeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(atlasMapPropsLog.at(-1)?.viewMode).toBe("swipe");
+
+    const riskMapBtn = screen.getByRole("button", { name: /Flood Risk Map/i });
+    fireEvent.click(riskMapBtn);
+    expect(riskMapBtn).toHaveAttribute("aria-pressed", "true");
+
+    // MapDock popovers start closed and open cleanly on click
+    expect(screen.queryByText("Overlay Opacity")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Layers$/i }));
+    expect(screen.getByText("Overlay Opacity")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /1 Flood Zone/i }));
+    expect(screen.queryByText("Overlay Opacity")).not.toBeInTheDocument();
+    expect(screen.getByText("42.50 ha")).toBeInTheDocument();
+
+    // Selecting a hotspot queries it and closes the popover
+    fireEvent.click(screen.getByText("42.50 ha"));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some((call) =>
+          String(call[0]).includes("lat=12.935000&lon=77.669000"),
+        ),
+      ).toBe(true);
+    });
+    expect(screen.queryByText("42.50 ha")).not.toBeInTheDocument();
   });
 });
