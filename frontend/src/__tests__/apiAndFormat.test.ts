@@ -21,6 +21,7 @@ import {
   buildCalibrationPresets,
   buildPlotPermalink,
   buildWinterBriefText,
+  formatBriefLatencyLabel,
   formatCalibrationName,
   formatPercent,
   formatSceneBadgeLabel,
@@ -31,6 +32,8 @@ import {
   getWinterDecisionVerdict,
   parseInitialUrlState,
   resolveCalibrationCoords,
+  resolvePlotLocationTitle,
+  shouldShowOpticalHyacinthNote,
 } from "../utils/format";
 
 afterEach(() => {
@@ -472,7 +475,7 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
     expect(formatCalibrationName("custom_point")).toBe("Custom Point");
   });
 
-  it("computes deterministic winter decision verdicts for all 5 risk tiers & both personas", () => {
+  it("computes deterministic plain-English winter decision verdicts for all 5 risk tiers & both personas", () => {
     const highHome = getWinterDecisionVerdict(
       {
         risk_class: "HIGH_SEASONAL_EXPANSION",
@@ -485,9 +488,11 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       "homebuyer",
     );
     expect(highHome.tone).toBe("red");
-    expect(highHome.badgeLabel).toBe("WINTER BLINDSPOT — HIGH FLOOD SURGE");
-    expect(highHome.headlineCopy).toContain("Looks dry in December (0.0%)");
-    expect(highHome.headlineCopy).toContain("7/28 monsoon passes (+25.0% surge)");
+    expect(highHome.badgeLabel).toBe("Hidden Monsoon Flood Risk");
+    expect(highHome.cardClass).toContain("bg-[#1A1F27]");
+    expect(highHome.cardClass).toContain("border-l-red-500");
+    expect(highHome.headlineCopy).toContain("looks dry in December (0%)");
+    expect(highHome.headlineCopy).toContain("7 of 28 monsoon passes (+25% surge)");
 
     const highCivic = getWinterDecisionVerdict(
       {
@@ -500,8 +505,9 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       },
       "civic",
     );
-    expect(highCivic.headlineCopy).toContain("Priority winter desilting window");
-    expect(highCivic.headlineCopy).toContain("+25.0%");
+    expect(highCivic.badgeLabel).toBe("Hidden Monsoon Flood Risk");
+    expect(highCivic.headlineCopy).toContain("Prioritize storm-drain desilting");
+    expect(highCivic.headlineCopy).toContain("+25%");
 
     const permHome = getWinterDecisionVerdict(
       {
@@ -515,9 +521,10 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       "homebuyer",
     );
     expect(permHome.tone).toBe("blue-amber");
-    expect(permHome.badgeLabel).toBe("PERMANENT WATER BODY / BUFFER ZONE");
-    expect(permHome.headlineCopy).toContain("dry (80.0%) and monsoon (90.0%)");
-    expect(permHome.headlineCopy).toContain("NGT / BBMP");
+    expect(permHome.badgeLabel).toBe("Permanent Lake / Buffer Zone");
+    expect(permHome.cardClass).toContain("border-l-blue-500");
+    expect(permHome.headlineCopy).toContain("dry winter (80%) and monsoon (90%)");
+    expect(permHome.headlineCopy).toContain("NGT and BBMP");
 
     const permCivic = getWinterDecisionVerdict(
       {
@@ -530,8 +537,8 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       },
       "civic",
     );
-    expect(permCivic.headlineCopy).toContain("20 passes");
-    expect(permCivic.headlineCopy).toContain("hyacinth");
+    expect(permCivic.headlineCopy).toContain("20 monsoon observations");
+    expect(permCivic.headlineCopy).toContain("water-hyacinth");
 
     const modHome = getWinterDecisionVerdict(
       {
@@ -545,9 +552,10 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       "homebuyer",
     );
     expect(modHome.tone).toBe("amber");
-    expect(modHome.badgeLabel).toBe("MODERATE MONSOON ACCUMULATION");
-    expect(modHome.headlineCopy).toContain("Dry in winter (2.0%)");
-    expect(modHome.headlineCopy).toContain("18.0%");
+    expect(modHome.badgeLabel).toBe("Moderate Monsoon Pooling");
+    expect(modHome.cardClass).toContain("border-l-amber-500");
+    expect(modHome.headlineCopy).toContain("mostly dry in December (2%)");
+    expect(modHome.headlineCopy).toContain("18% across 5 of 28 passes");
 
     const modCivic = getWinterDecisionVerdict(
       {
@@ -560,7 +568,7 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       },
       "civic",
     );
-    expect(modCivic.headlineCopy).toContain("+16.0% seasonal jump");
+    expect(modCivic.headlineCopy).toContain("+16% increase");
 
     const dryHome = getWinterDecisionVerdict(
       {
@@ -574,8 +582,9 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       "homebuyer",
     );
     expect(dryHome.tone).toBe("green");
-    expect(dryHome.badgeLabel).toBe("CLEAR — CONSISTENTLY DRY");
-    expect(dryHome.headlineCopy).toContain("0.0% monsoon, 0.0% dry");
+    expect(dryHome.badgeLabel).toBe("Consistently Dry Ground");
+    expect(dryHome.cardClass).toContain("border-l-emerald-500");
+    expect(dryHome.headlineCopy).toContain("December (0%) and the monsoon (0%)");
 
     const dryCivic = getWinterDecisionVerdict(
       {
@@ -588,7 +597,7 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       },
       "civic",
     );
-    expect(dryCivic.headlineCopy).toContain("Stable dry urban ground");
+    expect(dryCivic.headlineCopy).toContain("reliably dry across seasons");
 
     const insuff = getWinterDecisionVerdict(
       {
@@ -602,8 +611,81 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       "homebuyer",
     );
     expect(insuff.tone).toBe("slate");
-    expect(insuff.badgeLabel).toBe("LOW SATELLITE VISIBILITY");
-    expect(insuff.headlineCopy).toContain("Too few cloud-free passes (1)");
+    expect(insuff.badgeLabel).toBe("Cloud-Obscured Satellite View");
+    expect(insuff.cardClass).toContain("border-l-slate-500");
+    expect(insuff.headlineCopy).toContain("1 monsoon passes");
+  });
+
+  it("evaluates optical hyacinth masking rule, location titles, and brief latency pills", () => {
+    // Bellandur pattern: >= 10 valid passes, has 0% year (>=2 valid) and >=30% year
+    expect(
+      shouldShowOpticalHyacinthNote({
+        monsoon_valid_count: 28,
+        yearly_monsoon: {
+          "2023": { water: 5, valid: 8, freq: 0.625 },
+          "2024": { water: 0, valid: 7, freq: 0.0 },
+          "2025": { water: 2, valid: 4, freq: 0.5 },
+          "2026": { water: 0, valid: 9, freq: 0.0 },
+        },
+      }),
+    ).toBe(true);
+
+    // Too few total monsoon passes (< 10)
+    expect(
+      shouldShowOpticalHyacinthNote({
+        monsoon_valid_count: 9,
+        yearly_monsoon: {
+          "2023": { water: 3, valid: 4, freq: 0.75 },
+          "2024": { water: 0, valid: 5, freq: 0.0 },
+        },
+      }),
+    ).toBe(false);
+
+    // Zero-water year has < 2 valid passes
+    expect(
+      shouldShowOpticalHyacinthNote({
+        monsoon_valid_count: 12,
+        yearly_monsoon: {
+          "2023": { water: 5, valid: 11, freq: 0.45 },
+          "2024": { water: 0, valid: 1, freq: 0.0 },
+        },
+      }),
+    ).toBe(false);
+
+    // Permanent water with no 0% year
+    expect(
+      shouldShowOpticalHyacinthNote({
+        monsoon_valid_count: 24,
+        yearly_monsoon: {
+          "2023": { water: 6, valid: 6, freq: 1.0 },
+          "2024": { water: 5, valid: 6, freq: 0.833 },
+          "2025": { water: 6, valid: 6, freq: 1.0 },
+          "2026": { water: 6, valid: 6, freq: 1.0 },
+        },
+      }),
+    ).toBe(false);
+
+    // Consistently dry site (no >=30% year)
+    expect(
+      shouldShowOpticalHyacinthNote({
+        monsoon_valid_count: 25,
+        yearly_monsoon: {
+          "2023": { water: 0, valid: 6, freq: 0.0 },
+          "2024": { water: 0, valid: 6, freq: 0.0 },
+          "2025": { water: 1, valid: 6, freq: 0.167 },
+          "2026": { water: 0, valid: 7, freq: 0.0 },
+        },
+      }),
+    ).toBe(false);
+
+    // Human location title resolution within 1.2 km
+    expect(resolvePlotLocationTitle(12.9369, 77.6685)).toBe("Bellandur Lake");
+    expect(resolvePlotLocationTitle(12.96, 77.6)).toBe("Selected Bengaluru Plot");
+
+    // Restrained latency formatting
+    expect(formatBriefLatencyLabel(60, true)).toBe("Cached · 60ms");
+    expect(formatBriefLatencyLabel(2500, false)).toBe("Live · 2.5s");
+    expect(formatBriefLatencyLabel(350, false)).toBe("Live · 350ms");
   });
 
   it("builds plot permalinks, parses initial URL state, and formats Winter Inspection Memos", () => {
@@ -686,7 +768,8 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       generatedAtIso: "2026-12-19T12:45:00Z",
     });
     expect(memoNoAi).toContain("ZAMEENTIME: WATER ATLAS — WINTER INSPECTION MEMO");
-    expect(memoNoAi).toContain("WINTER BLINDSPOT — HIGH FLOOD SURGE");
+    expect(memoNoAi).toContain("Audience Persona   : Renting / Buying");
+    expect(memoNoAi).toContain("Hidden Monsoon Flood Risk");
     expect(memoNoAi).toContain("Row 688, Col 488");
     expect(memoNoAi).toContain("12.7–43.4%");
     expect(memoNoAi).toContain("2023: 62.5% (5/8 passes)");

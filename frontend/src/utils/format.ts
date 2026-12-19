@@ -223,6 +223,106 @@ export function formatCalibrationName(key: string): string {
     .join(" ");
 }
 
+export interface LocationLandmark {
+  name?: string;
+  label?: string;
+  lat: number;
+  lon: number;
+}
+
+export function haversineDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * earthRadiusKm * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/**
+ * Resolves a human-readable plot title from nearby Bengaluru landmarks/localities
+ * within `maxDistanceKm`, falling back to "Selected Bengaluru Plot".
+ */
+export function resolvePlotLocationTitle(
+  lat: number,
+  lon: number,
+  landmarks: ReadonlyArray<LocationLandmark> = DEFAULT_CALIBRATION_PRESETS,
+  maxDistanceKm = 1.2,
+): string {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return "Selected Bengaluru Plot";
+  }
+
+  let bestName: string | null = null;
+  let bestDist = Infinity;
+
+  for (const item of landmarks) {
+    const candidateName = (item.name ?? item.label ?? "").trim();
+    if (!candidateName) continue;
+    const dist = haversineDistanceKm(lat, lon, item.lat, item.lon);
+    if (dist <= maxDistanceKm && dist < bestDist) {
+      bestDist = dist;
+      bestName = candidateName;
+    }
+  }
+
+  return bestName ?? "Selected Bengaluru Plot";
+}
+
+export type OpticalHyacinthCheckInput = Pick<
+  QueryResponse,
+  "monsoon_valid_count" | "yearly_monsoon"
+>;
+
+/**
+ * Returns true when a high-visibility site (>=10 monsoon passes) shows at least
+ * one 0% open-water year (with >=2 valid passes) alongside a >=30% water year—
+ * indicating seasonal vegetation/hyacinth or lake foam can mask open water.
+ */
+export function shouldShowOpticalHyacinthNote(
+  input: OpticalHyacinthCheckInput | null | undefined,
+): boolean {
+  if (!input || !Number.isFinite(input.monsoon_valid_count) || input.monsoon_valid_count < 10) {
+    return false;
+  }
+  if (!input.yearly_monsoon) {
+    return false;
+  }
+
+  let hasZeroYear = false;
+  let hasHighWaterYear = false;
+
+  for (const point of Object.values(input.yearly_monsoon)) {
+    if (!point || !Number.isFinite(point.valid) || !Number.isFinite(point.freq)) {
+      continue;
+    }
+    if (point.valid >= 2 && point.freq === 0) {
+      hasZeroYear = true;
+    }
+    if (point.valid > 0 && point.freq >= 0.3) {
+      hasHighWaterYear = true;
+    }
+  }
+
+  return hasZeroYear && hasHighWaterYear;
+}
+
+export function formatBriefLatencyLabel(totalMs: number, cacheHit: boolean): string {
+  const safeMs = Number.isFinite(totalMs) && totalMs >= 0 ? totalMs : 0;
+  const duration =
+    safeMs >= 1000
+      ? `${(safeMs / 1000).toFixed(1)}s`
+      : `${Math.round(safeMs)}ms`;
+  return `${cacheHit ? "Cached" : "Live"} · ${duration}`;
+}
+
 export type WinterVerdictInput = Pick<
   QueryResponse,
   | "risk_class"
@@ -237,70 +337,72 @@ export function getWinterDecisionVerdict(
   input: WinterVerdictInput,
   persona: PersonaMode,
 ): WinterDecisionVerdict {
-  const dryPct = formatPercent(input.dry_freq);
-  const monsoonPct = formatPercent(input.monsoon_freq);
-  const signedDelta = formatSignedDeltaPercent(input.seasonal_delta);
+  const dryPct = formatPercent(input.dry_freq, 0);
+  const monsoonPct = formatPercent(input.monsoon_freq, 0);
+  const signedDelta = formatSignedDeltaPercent(input.seasonal_delta, 0);
   const water = Math.max(0, Math.round(input.monsoon_water_count));
   const valid = Math.max(0, Math.round(input.monsoon_valid_count));
+  const dryAdj = input.dry_freq <= 0.05 ? "dry" : "mostly dry";
 
   switch (input.risk_class) {
     case "HIGH_SEASONAL_EXPANSION":
       return {
         riskClass: "HIGH_SEASONAL_EXPANSION",
         tone: "red",
-        badgeLabel: "WINTER BLINDSPOT — HIGH FLOOD SURGE",
+        badgeLabel: "Hidden Monsoon Flood Risk",
         headlineCopy:
           persona === "homebuyer"
-            ? `Looks dry in December (${dryPct}), but Sentinel-2 detected standing water in ${water}/${valid} monsoon passes (${signedDelta} surge). Inspect basement drainage, plinth height, and sump pumps before signing.`
-            : `Priority winter desilting window: high seasonal surge (${signedDelta}). Clear nearby stormwater inlets and encroachments before pre-monsoon showers.`,
+            ? `Even though this spot looks ${dryAdj} in December (${dryPct}), satellites caught standing water in ${water} of ${valid} monsoon passes (${signedDelta} surge). Inspect basement drainage, plinth height, and backup sump pumps before renting or buying.`
+            : `December offers a clear dry-weather window (${dryPct}) at a plot that sees a ${signedDelta} monsoon surge (${water} of ${valid} passes). Prioritize storm-drain desilting, culvert clearance, and encroachment checks here before June rains.`,
         cardClass:
-          "border-rose-500/50 bg-rose-500/12 shadow-[0_0_20px_rgba(244,63,94,0.12)]",
-        badgeClass: "border-rose-400/55 bg-rose-500/20 text-rose-200",
-        dotClass: "bg-rose-400",
+          "border border-white/10 border-l-[3px] border-l-red-500 bg-[#1A1F27]",
+        badgeClass: "border-red-500/40 bg-red-500/15 text-red-200",
+        dotClass: "bg-red-500",
       };
 
     case "PERMANENT_WATER":
       return {
         riskClass: "PERMANENT_WATER",
         tone: "blue-amber",
-        badgeLabel: "PERMANENT WATER BODY / BUFFER ZONE",
+        badgeLabel: "Permanent Lake / Buffer Zone",
         headlineCopy:
           persona === "homebuyer"
-            ? `Active water body across dry (${dryPct}) and monsoon (${monsoonPct}) seasons. Verify NGT / BBMP lake buffer-zone clearance before any property transaction.`
-            : `Persistent surface water confirmed across ${valid} passes. Monitor shoreline hyacinth and inlet siltation during dry winter months.`,
+            ? `Satellites confirm persistent surface water here in both dry winter (${dryPct}) and monsoon (${monsoonPct}) months. Avoid ground-level construction and verify NGT and BBMP lake buffer-zone rules before any transaction.`
+            : `Permanent open water is present across dry (${dryPct}) and monsoon (${monsoonPct}) passes (${valid} monsoon observations). Use December's lower levels to inspect lake bunds, inlet siltation, and water-hyacinth cover.`,
         cardClass:
-          "border-amber-400/45 bg-gradient-to-br from-blue-500/12 via-slate-900/75 to-amber-500/10",
-        badgeClass:
-          "border-blue-400/55 bg-gradient-to-r from-blue-500/25 to-amber-500/20 text-amber-100",
-        dotClass: "bg-blue-400",
+          "border border-white/10 border-l-[3px] border-l-blue-500 bg-[#1A1F27]",
+        badgeClass: "border-blue-500/40 bg-blue-500/15 text-blue-200",
+        dotClass: "bg-blue-500",
       };
 
     case "MODERATE_SEASONAL_WATER":
       return {
         riskClass: "MODERATE_SEASONAL_WATER",
         tone: "amber",
-        badgeLabel: "MODERATE MONSOON ACCUMULATION",
+        badgeLabel: "Moderate Monsoon Pooling",
         headlineCopy:
           persona === "homebuyer"
-            ? `Dry in winter (${dryPct}), with intermittent monsoon water (${monsoonPct}). Check street-level slope and storm drain connectivity.`
-            : `Secondary winter inspection site (${signedDelta} seasonal jump). Schedule preventive drain desilting.`,
-        cardClass: "border-amber-500/45 bg-amber-500/10",
-        badgeClass: "border-amber-400/50 bg-amber-500/20 text-amber-200",
-        dotClass: "bg-amber-400",
+            ? `This ground stays mostly dry in December (${dryPct}), but satellites recorded intermittent monsoon pooling (${monsoonPct} across ${water} of ${valid} passes). Check street slope, compound drainage, and parking elevation before moving in.`
+            : `This site shows moderate seasonal pooling (${signedDelta} increase from dry winter to ${monsoonPct} in monsoon). Schedule preventive storm-drain cleaning and local road-grade checks before the monsoon arrives.`,
+        cardClass:
+          "border border-white/10 border-l-[3px] border-l-amber-500 bg-[#1A1F27]",
+        badgeClass: "border-amber-500/40 bg-amber-500/15 text-amber-200",
+        dotClass: "bg-amber-500",
       };
 
     case "LOW_SIGNAL_DRY":
       return {
         riskClass: "LOW_SIGNAL_DRY",
         tone: "green",
-        badgeLabel: "CLEAR — CONSISTENTLY DRY",
+        badgeLabel: "Consistently Dry Ground",
         headlineCopy:
           persona === "homebuyer"
-            ? `Consistently dry across 4 years of Sentinel-2 passes (${monsoonPct} monsoon, ${dryPct} dry). Low surface water-logging signal.`
-            : `Stable dry urban ground. No priority surface-water intervention indicated.`,
-        cardClass: "border-emerald-500/45 bg-emerald-500/10",
-        badgeClass: "border-emerald-400/50 bg-emerald-500/20 text-emerald-200",
-        dotClass: "bg-emerald-400",
+            ? `Across four years of satellite passes, this plot stays consistently dry in both December (${dryPct}) and the monsoon (${monsoonPct}). No surface waterlogging signal appeared here, though normal building drainage checks still apply.`
+            : `Ground remains reliably dry across seasons (${dryPct} dry, ${monsoonPct} monsoon across ${valid} monsoon passes). No priority winter flood-mitigation or desilting work is indicated for this parcel.`,
+        cardClass:
+          "border border-white/10 border-l-[3px] border-l-emerald-500 bg-[#1A1F27]",
+        badgeClass: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
+        dotClass: "bg-emerald-500",
       };
 
     case "INSUFFICIENT_DATA":
@@ -308,10 +410,14 @@ export function getWinterDecisionVerdict(
       return {
         riskClass: "INSUFFICIENT_DATA",
         tone: "slate",
-        badgeLabel: "LOW SATELLITE VISIBILITY",
-        headlineCopy: `Too few cloud-free passes (${valid}) at this exact 20m cell. Inspect the surrounding 60m neighborhood or check on-site.`,
-        cardClass: "border-slate-600/55 bg-slate-800/45",
-        badgeClass: "border-slate-500/50 bg-slate-700/60 text-slate-200",
+        badgeLabel: "Cloud-Obscured Satellite View",
+        headlineCopy:
+          persona === "homebuyer"
+            ? `Too few cloud-free satellite passes (${valid} monsoon passes) exist to score this exact 20m spot in December. Open the satellite evidence below for the surrounding 60m signal or check street drainage in person.`
+            : `Cloud cover or surface obstruction left only ${valid} valid monsoon passes at this 20m grid cell. Review the surrounding 60m neighborhood trend below or schedule a quick field inspection.`,
+        cardClass:
+          "border border-white/10 border-l-[3px] border-l-slate-500 bg-[#1A1F27]",
+        badgeClass: "border-slate-500/40 bg-slate-500/15 text-slate-300",
         dotClass: "bg-slate-400",
       };
   }
@@ -388,7 +494,7 @@ export function buildWinterBriefText({
 }: BuildWinterBriefParams): string {
   const timestamp = generatedAtIso ?? new Date().toISOString();
   const personaLabel =
-    persona === "homebuyer" ? "Homebuyer / Tenant" : "Civic Planner";
+    persona === "homebuyer" ? "Renting / Buying" : "City Planner";
   const years = ["2023", "2024", "2025", "2026"] as const;
 
   const lines: string[] = [
@@ -451,7 +557,7 @@ export function buildWinterBriefText({
     lines.push(`Recommendation     : ${brief.brief.recommendation}`);
   } else {
     lines.push(
-      'Not generated in this session (click "Generate Brief & Audio" in the inspector to synthesize).',
+      'Not generated in this session (click "Listen to AI Brief" in the inspector to synthesize).',
     );
   }
 

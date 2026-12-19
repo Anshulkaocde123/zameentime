@@ -3,16 +3,14 @@ import {
   Activity,
   AlertTriangle,
   Check,
-  CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Compass,
-  Cpu,
   Download,
   Flame,
   Link2,
   Loader2,
-  Sparkles,
+  SplitSquareHorizontal,
   TrendingUp,
   Volume2,
 } from "lucide-react";
@@ -28,13 +26,16 @@ import type {
 import {
   buildPlotPermalink,
   buildWinterBriefText,
+  formatBriefLatencyLabel,
   formatPercent,
   formatSignedDeltaPercent,
   formatWilsonRange,
   getConfidenceBadgeMeta,
-  getRiskBadgeMeta,
   getWinterDecisionVerdict,
+  resolvePlotLocationTitle,
+  shouldShowOpticalHyacinthNote,
 } from "../utils/format";
+import { BENGALURU_LOCALITIES } from "./LocalitySearch";
 
 interface PinInspectorProps {
   isOpen: boolean;
@@ -43,9 +44,13 @@ interface PinInspectorProps {
   isLoading: boolean;
   viewMode?: ViewMode;
   onFlyToNearestHotspot: (lat: number, lon: number, id: string) => void;
+  onCompareSatellite?: (lat: number, lon: number) => void;
 }
 
 const TRAJECTORY_YEARS = ["2023", "2024", "2025", "2026"] as const;
+
+const WILSON_CI_TOOLTIP =
+  "95% Wilson confidence interval across clear Sentinel-2 passes";
 
 function formatCompactLatLon(lat: number, lon: number): string {
   const latHem = lat >= 0 ? "N" : "S";
@@ -53,17 +58,15 @@ function formatCompactLatLon(lat: number, lon: number): string {
   return `${Math.abs(lat).toFixed(4)}°${latHem}, ${Math.abs(lon).toFixed(4)}°${lonHem}`;
 }
 
-function SeasonComparisonCard({
-  title,
-  accentClass,
+function WilsonConfidenceRow({
+  label,
   barColorClass,
   freq,
   waterCount,
   validCount,
   wilsonCi,
 }: {
-  title: string;
-  accentClass: string;
+  label: string;
   barColorClass: string;
   freq: number;
   waterCount: number;
@@ -75,32 +78,29 @@ function SeasonComparisonCard({
   const pointPct = Math.max(0, Math.min(100, freq * 100));
 
   return (
-    <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2.5">
-      <div className="flex items-center justify-between">
-        <span className={`text-[11px] font-semibold uppercase tracking-wider ${accentClass}`}>
-          {title}
-        </span>
-        <span className="font-mono text-[11px] text-slate-400">
-          {waterCount}/{validCount} passes
-        </span>
-      </div>
-
-      <div className="mt-0.5 flex items-baseline justify-between gap-2">
-        <span className="font-mono text-xl font-bold leading-tight text-slate-100">
-          {formatPercent(freq)}
-        </span>
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-2 text-[11px]">
+        <div className="flex items-baseline gap-1.5">
+          <span className="font-medium text-[#F3F4F6]">{label}</span>
+          <span className="font-mono tabular-nums text-[#D1D5DB]">
+            {formatPercent(freq)}
+          </span>
+          <span className="font-mono text-[10px] tabular-nums text-[#9CA3AF]">
+            ({waterCount}/{validCount} passes)
+          </span>
+        </div>
         <span
-          className="cursor-help font-mono text-[10px] text-slate-400 underline decoration-slate-600/70 decoration-dotted underline-offset-2"
-          title="95% Wilson confidence interval across clear Sentinel-2 passes"
+          className="cursor-help font-mono text-[10.5px] tabular-nums text-[#9CA3AF] underline decoration-white/25 decoration-dotted underline-offset-2"
+          title={WILSON_CI_TOOLTIP}
         >
-          Likely range: {formatWilsonRange(wilsonCi)}
+          {formatWilsonRange(wilsonCi)}
         </span>
       </div>
 
       {/* Visual 95% Wilson CI Whisker Track */}
       <div
-        className="relative mt-1.5 h-2 w-full rounded-full bg-slate-800/90"
-        title="95% Wilson confidence interval across clear Sentinel-2 passes"
+        className="relative h-1.5 w-full rounded-full bg-white/[0.08]"
+        title={WILSON_CI_TOOLTIP}
       >
         <div
           className={`absolute top-1/2 h-1 -translate-y-1/2 rounded-full opacity-80 ${barColorClass}`}
@@ -118,7 +118,7 @@ function SeasonComparisonCard({
           style={{ left: `${hiPct}%` }}
         />
         <div
-          className="absolute top-1/2 h-2.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-slate-950 bg-white shadow"
+          className="absolute top-1/2 h-2.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-[#F3F4F6]"
           style={{ left: `${pointPct}%` }}
         />
       </div>
@@ -139,13 +139,15 @@ function YearlyMonsoonChart({
     leftPad + TRAJECTORY_YEARS.length * barWidth + (TRAJECTORY_YEARS.length - 1) * gap + 12;
 
   return (
-    <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2.5">
+    <div className="rounded-lg border border-white/10 bg-[#12151A] p-2.5">
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          <TrendingUp className="h-3.5 w-3.5 text-cyan-400" />
+        <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
+          <TrendingUp className="h-3.5 w-3.5 text-[#9CA3AF]" />
           <span>2023–2026 Monsoon Trajectory</span>
         </span>
-        <span className="font-mono text-[10px] text-slate-500">Water / Valid</span>
+        <span className="font-mono text-[10px] tabular-nums text-[#9CA3AF]">
+          Water / Valid
+        </span>
       </div>
 
       <svg
@@ -163,13 +165,13 @@ function YearlyMonsoonChart({
                 x2={totalWidth - 4}
                 y1={y}
                 y2={y}
-                stroke="rgba(148,163,184,0.16)"
+                stroke="rgba(255,255,255,0.1)"
                 strokeDasharray={tick > 0 ? "3 3" : undefined}
               />
               <text
                 x={0}
                 y={y + 3}
-                fill="rgba(148,163,184,0.65)"
+                fill="rgba(156,163,175,0.75)"
                 fontSize="8.5"
                 fontFamily="monospace"
               >
@@ -187,12 +189,12 @@ function YearlyMonsoonChart({
           const y = chartHeight - barH + 12;
           const fill =
             point.valid === 0
-              ? "#475569"
+              ? "#4B5563"
               : safeFreq >= 0.5
-                ? "#22d3ee"
+                ? "#38BDF8"
                 : safeFreq >= 0.2
-                  ? "#f59e0b"
-                  : "#64748b";
+                  ? "#F59E0B"
+                  : "#6B7280";
 
           return (
             <g key={yr}>
@@ -203,13 +205,13 @@ function YearlyMonsoonChart({
                 height={barH}
                 rx={4}
                 fill={fill}
-                fillOpacity={point.valid === 0 ? 0.45 : 0.88}
+                fillOpacity={point.valid === 0 ? 0.45 : 0.9}
               />
               <text
                 x={x + barWidth / 2}
                 y={y - 4}
                 textAnchor="middle"
-                fill="#e2e8f0"
+                fill="#F3F4F6"
                 fontSize="9"
                 fontFamily="monospace"
               >
@@ -219,7 +221,7 @@ function YearlyMonsoonChart({
                 x={x + barWidth / 2}
                 y={chartHeight + 23}
                 textAnchor="middle"
-                fill="#cbd5e1"
+                fill="#D1D5DB"
                 fontSize="9.5"
                 fontWeight="600"
                 fontFamily="monospace"
@@ -230,7 +232,7 @@ function YearlyMonsoonChart({
                 x={x + barWidth / 2}
                 y={chartHeight + 33}
                 textAnchor="middle"
-                fill="#94a3b8"
+                fill="#9CA3AF"
                 fontSize="8.5"
                 fontFamily="monospace"
               >
@@ -244,7 +246,7 @@ function YearlyMonsoonChart({
   );
 }
 
-function AiHydrologistBriefPanel({
+function AiVoiceBriefPanel({
   queryResult,
   onBriefChange,
 }: {
@@ -312,38 +314,43 @@ function AiHydrologistBriefPanel({
       setError(
         err instanceof Error
           ? err.message
-          : "Failed to generate AI Hydrologist brief.",
+          : "Failed to generate AI voice brief.",
       );
     }
   };
 
   return (
     <section
-      aria-label="AI Hydrologist Brief"
-      className="rounded-lg border border-cyan-500/30 bg-slate-900/70 p-2.5 shadow-[0_0_24px_rgba(34,211,238,0.06)]"
+      aria-label="AI Voice Brief"
+      className="rounded-lg border border-white/10 bg-[#1A1F27] p-2.5"
     >
-      {/* Header + Bilingual Language Pill Toggle */}
+      {/* Header + Bilingual Language Toggle */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <Sparkles className="h-3.5 w-3.5 text-cyan-400" />
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-cyan-200">
-            AI Hydrologist Brief
-          </h3>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+            <h3 className="font-heading text-xs font-semibold text-[#F3F4F6]">
+              AI Voice Brief
+            </h3>
+          </div>
+          <p className="truncate text-[10px] text-[#9CA3AF]">
+            Amazon Bedrock Nova Lite + Polly Kajal Neural
+          </p>
         </div>
 
         <div
           role="group"
           aria-label="Brief language"
-          className="inline-flex rounded-full border border-slate-700/80 bg-slate-950/90 p-0.5"
+          className="inline-flex shrink-0 rounded-md border border-white/10 bg-[#12151A] p-0.5"
         >
           <button
             type="button"
             onClick={() => handleSelectLanguage("en")}
             aria-pressed={lang === "en"}
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+            className={`cursor-pointer rounded px-2 py-0.5 text-[10.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
               lang === "en"
-                ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.45)]"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
+                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
             }`}
           >
             English
@@ -352,10 +359,10 @@ function AiHydrologistBriefPanel({
             type="button"
             onClick={() => handleSelectLanguage("hi")}
             aria-pressed={lang === "hi"}
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+            className={`cursor-pointer rounded px-2 py-0.5 text-[10.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
               lang === "hi"
-                ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.45)]"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
+                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
             }`}
           >
             हिन्दी
@@ -368,17 +375,17 @@ function AiHydrologistBriefPanel({
         type="button"
         onClick={handleGenerateBrief}
         disabled={loading}
-        className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/45 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-100 transition hover:border-cyan-400 hover:bg-cyan-500/25 disabled:cursor-wait disabled:opacity-70"
+        className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#0A0C0F] transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 disabled:cursor-wait disabled:opacity-70"
       >
         {loading ? (
           <>
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" />
-            <span>Synthesizing Brief &amp; Audio…</span>
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span>Synthesizing Brief…</span>
           </>
         ) : (
           <>
-            <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
-            <span>Generate Brief &amp; Audio</span>
+            <Volume2 className="h-3.5 w-3.5" />
+            <span>Listen to AI Brief</span>
           </>
         )}
       </button>
@@ -387,7 +394,7 @@ function AiHydrologistBriefPanel({
       {error ? (
         <div
           role="alert"
-          className="mt-2.5 flex items-start gap-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-200"
+          className="mt-2 flex items-start gap-2 rounded-md border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200"
         >
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
           <span>{error}</span>
@@ -396,56 +403,51 @@ function AiHydrologistBriefPanel({
 
       {/* Grounded Brief + Polly Audio Player */}
       {brief ? (
-        <div className="mt-3 space-y-2.5 border-t border-slate-800/80 pt-2.5">
-          <h4 className="text-xs font-bold leading-snug text-slate-100">
-            {brief.brief.headline}
-          </h4>
+        <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <h4 className="font-heading text-xs font-semibold leading-snug text-[#F3F4F6]">
+              {brief.brief.headline}
+            </h4>
+            <span className="shrink-0 rounded border border-white/10 bg-[#12151A] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
+              {formatBriefLatencyLabel(
+                brief.telemetry.total_ms,
+                brief.telemetry.cache_hit,
+              )}
+            </span>
+          </div>
 
-          <p className="text-[11.5px] leading-relaxed text-slate-300">
+          <p className="text-[11.5px] leading-relaxed text-[#D1D5DB]">
             {brief.brief.summary}
           </p>
 
+          {brief.audio_url ? (
+            <div className="rounded-md border border-white/10 bg-[#12151A] p-1.5">
+              <audio
+                key={brief.audio_url}
+                controls
+                preload="metadata"
+                src={brief.audio_url}
+                className="h-8 w-full"
+              />
+            </div>
+          ) : null}
+
           {brief.brief.key_drivers.length > 0 ? (
-            <ul className="space-y-1 text-[11px] text-slate-300">
-              {brief.brief.key_drivers.map((driver, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-400" />
+            <ul className="space-y-0.5 text-[11px] text-[#9CA3AF]">
+              {brief.brief.key_drivers.slice(0, 3).map((driver, idx) => (
+                <li key={idx} className="flex items-start gap-1.5">
+                  <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#9CA3AF]" />
                   <span className="leading-snug">{driver}</span>
                 </li>
               ))}
             </ul>
           ) : null}
 
-          <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-2 text-[11px] text-emerald-100">
-            <div className="mb-0.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-              <CheckCircle2 className="h-3 w-3" />
-              <span>Recommendation</span>
-            </div>
-            <p className="leading-relaxed">{brief.brief.recommendation}</p>
-          </div>
-
-          {brief.audio_url ? (
-            <div className="rounded-md border border-slate-800 bg-slate-950/80 p-2">
-              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-cyan-300">
-                <Volume2 className="h-3.5 w-3.5" />
-                <span>Voice Brief · Amazon Polly (Kajal Neural)</span>
-              </div>
-              <audio
-                key={brief.audio_url}
-                controls
-                preload="metadata"
-                src={brief.audio_url}
-                className="mt-1.5 h-8 w-full"
-              />
-            </div>
+          {brief.brief.recommendation ? (
+            <p className="rounded-md border border-white/10 bg-[#12151A] px-2 py-1.5 text-[11px] leading-snug text-[#D1D5DB]">
+              {brief.brief.recommendation}
+            </p>
           ) : null}
-
-          <div className="truncate font-mono text-[9.5px] text-slate-400">
-            {brief.telemetry.model_id} · Bedrock{" "}
-            {Math.round(brief.telemetry.bedrock_ms)}ms · Polly{" "}
-            {Math.round(brief.telemetry.polly_ms)}ms · Cache{" "}
-            {brief.telemetry.cache_hit ? "HIT" : "MISS"}
-          </div>
         </div>
       ) : null}
     </section>
@@ -459,9 +461,11 @@ export function PinInspector({
   isLoading,
   viewMode = "heatmap",
   onFlyToNearestHotspot,
+  onCompareSatellite,
 }: PinInspectorProps) {
   const [persona, setPersona] = useState<PersonaMode>("homebuyer");
   const [activeBrief, setActiveBrief] = useState<ExplainResponse | null>(null);
+  const [evidenceOpen, setEvidenceOpen] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -492,22 +496,30 @@ export function PinInspector({
         type="button"
         onClick={onToggleOpen}
         aria-label="Open location water report"
-        className="fixed right-4 top-16 z-30 flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/88 px-3 py-2 text-xs font-medium text-slate-200 shadow-xl backdrop-blur-md transition hover:border-cyan-400/50 hover:text-cyan-200"
+        className="fixed right-4 top-16 z-30 flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-[#12151A]/92 px-3 py-2 text-xs font-medium text-[#F3F4F6] shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition hover:border-white/25 hover:bg-[#1A1F27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
       >
-        <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
-        <Activity className="h-3.5 w-3.5 text-cyan-400" />
+        <ChevronLeft className="h-3.5 w-3.5 text-[#9CA3AF]" />
+        <Activity className="h-3.5 w-3.5 text-[#9CA3AF]" />
         <span>Water Report</span>
       </button>
     );
   }
 
-  const riskMeta = queryResult ? getRiskBadgeMeta(queryResult.risk_class) : null;
+  const locationTitle = queryResult
+    ? resolvePlotLocationTitle(
+        queryResult.lat,
+        queryResult.lon,
+        BENGALURU_LOCALITIES,
+      )
+    : "Selected Bengaluru Plot";
+
   const confMeta = queryResult
     ? getConfidenceBadgeMeta(queryResult.confidence_tier)
     : null;
   const winterVerdict = queryResult
     ? getWinterDecisionVerdict(queryResult, persona)
     : null;
+  const showHyacinthNote = shouldShowOpticalHyacinthNote(queryResult);
 
   const handleCopyPlotLink = async () => {
     if (!queryResult) return;
@@ -582,29 +594,84 @@ export function PinInspector({
     }
   };
 
+  const deltaPctRounded = queryResult
+    ? Math.round(queryResult.seasonal_delta * 100)
+    : 0;
+  const deltaTagText = !queryResult
+    ? ""
+    : deltaPctRounded > 0
+      ? `${formatSignedDeltaPercent(queryResult.seasonal_delta, 0)} surge`
+      : deltaPctRounded < 0
+        ? `${formatSignedDeltaPercent(queryResult.seasonal_delta, 0)} vs dry`
+        : "0% change";
+
+  const deltaTagColor = !queryResult
+    ? "text-[#9CA3AF]"
+    : queryResult.seasonal_delta >= 0.25
+      ? "text-red-400"
+      : queryResult.seasonal_delta >= 0.1
+        ? "text-amber-400"
+        : "text-[#9CA3AF]";
+
+  const dryBarWidth =
+    queryResult && queryResult.dry_freq > 0
+      ? Math.max(3, Math.min(100, queryResult.dry_freq * 100))
+      : 0;
+  const monsoonBarWidth =
+    queryResult && queryResult.monsoon_freq > 0
+      ? Math.max(3, Math.min(100, queryResult.monsoon_freq * 100))
+      : 0;
+  const monsoonBarColor = !queryResult
+    ? "bg-slate-400"
+    : queryResult.risk_class === "HIGH_SEASONAL_EXPANSION"
+      ? "bg-red-500"
+      : queryResult.risk_class === "PERMANENT_WATER"
+        ? "bg-blue-500"
+        : queryResult.risk_class === "MODERATE_SEASONAL_WATER"
+          ? "bg-amber-500"
+          : "bg-emerald-500";
+
   return (
     <aside
       aria-label="Location water report and serve-plane latency inspector"
-      className="fixed bottom-4 right-4 top-16 z-30 flex w-[372px] flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/88 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+      className="fixed bottom-4 right-4 top-16 z-30 flex w-[372px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#12151A]/92 shadow-[0_16px_48px_rgba(0,0,0,0.6)] backdrop-blur-xl"
     >
-      {/* Inspector Header + Audience Persona Switch */}
-      <div className="border-b border-slate-800/80 px-3 py-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Compass className="h-4 w-4 text-cyan-400" />
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-              Location Water Report
-            </span>
+      {/* Compact Header + Audience Segmented Control */}
+      <div className="border-b border-white/10 px-3.5 py-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="font-heading truncate text-sm font-bold tracking-tight text-[#F3F4F6]">
+              {locationTitle}
+            </h2>
+            <p
+              className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-[#9CA3AF]"
+              title={
+                queryResult
+                  ? `Queried WGS84: ${queryResult.lat.toFixed(5)}, ${queryResult.lon.toFixed(5)} · Snapped 20m center: ${queryResult.pixel_lat.toFixed(5)}, ${queryResult.pixel_lon.toFixed(5)}`
+                  : undefined
+              }
+            >
+              {queryResult
+                ? formatCompactLatLon(
+                    queryResult.pixel_lat,
+                    queryResult.pixel_lon,
+                  )
+                : "Querying 20m Sentinel-2 grid…"}
+            </p>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex shrink-0 items-center gap-1.5">
             {isLoading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
+              <Loader2
+                aria-label="Refreshing water data"
+                className="h-3.5 w-3.5 animate-spin text-[#9CA3AF]"
+              />
             ) : null}
             <button
               type="button"
               onClick={onToggleOpen}
               aria-label="Collapse right inspector"
-              className="rounded-md border border-slate-800 bg-slate-900/70 p-1 text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
+              className="cursor-pointer rounded-md border border-white/10 bg-[#1A1F27] p-1 text-[#9CA3AF] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -614,272 +681,323 @@ export function PinInspector({
         <div
           role="group"
           aria-label="Audience perspective"
-          className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-slate-800/90 bg-slate-900/80 p-0.5"
+          className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-[#1A1F27] p-0.5"
         >
           <button
             type="button"
             onClick={() => setPersona("homebuyer")}
             aria-pressed={persona === "homebuyer"}
-            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+            className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
               persona === "homebuyer"
-                ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.45)]"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
+                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
             }`}
           >
-            Homebuyer / Tenant
+            Renting / Buying
           </button>
           <button
             type="button"
             onClick={() => setPersona("civic")}
             aria-pressed={persona === "civic"}
-            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+            className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
               persona === "civic"
-                ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.45)]"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
+                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
             }`}
           >
-            Civic Planner
+            City Planner
           </button>
         </div>
       </div>
 
-      {/* Body */}
-      <div className="zt-scroll flex-1 space-y-2 overflow-y-auto px-3 py-2.5">
+      {/* Scrollable Body */}
+      <div className="zt-scroll flex-1 space-y-2.5 overflow-y-auto px-3.5 py-2.5">
         {!queryResult ? (
-          <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-lg border border-slate-800/70 bg-slate-900/40 p-4 text-center">
-            <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
-            <p className="text-xs text-slate-300">
-              Querying 12-band Master COG on S3 via{" "}
-              <code className="font-mono text-cyan-300">/vsis3/</code>…
+          <div className="flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-white/10 bg-[#1A1F27] p-4 text-center">
+            <Loader2 className="h-5 w-5 animate-spin text-[#9CA3AF]" />
+            <p className="text-xs text-[#9CA3AF]">
+              Querying 20m Sentinel-2 record from AWS S3…
             </p>
           </div>
         ) : (
           <>
-            {/* Instant-Read Winter Decision Card */}
+            {/* Level 1: Winter Verdict Card */}
             {winterVerdict ? (
               <section
                 aria-label="Winter decision verdict"
-                className={`rounded-lg border p-2.5 ${winterVerdict.cardClass}`}
+                className={`rounded-lg p-3 ${winterVerdict.cardClass}`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex items-center gap-2">
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wider ${winterVerdict.badgeClass}`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${winterVerdict.dotClass}`}
-                    />
+                    className={`h-2 w-2 shrink-0 rounded-full ${winterVerdict.dotClass}`}
+                  />
+                  <h3 className="font-heading text-sm font-bold leading-snug text-[#F3F4F6]">
                     {winterVerdict.badgeLabel}
-                  </span>
-                  <span className="text-[10px] font-medium text-slate-300/80">
-                    {persona === "homebuyer" ? "Homebuyer Brief" : "Civic Action"}
-                  </span>
+                  </h3>
                 </div>
-                <p className="mt-2 text-[11.5px] leading-relaxed text-slate-100">
+                <p className="mt-1.5 text-xs leading-relaxed text-[#D1D5DB]">
                   {winterVerdict.headlineCopy}
                 </p>
               </section>
             ) : null}
 
-            {/* Verdict Badges + Single-Line Location & Cell Bar */}
-            <div className="rounded-lg border border-slate-800/80 bg-slate-900/65 p-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {riskMeta ? (
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide ${riskMeta.badgeClass}`}
-                  >
-                    <span className={`h-1.5 w-1.5 rounded-full ${riskMeta.dotClass}`} />
-                    {riskMeta.shortLabel}
-                  </span>
-                ) : null}
-                {confMeta ? (
-                  <span
-                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${confMeta.badgeClass}`}
-                  >
-                    {confMeta.label}
-                  </span>
-                ) : null}
-              </div>
-
-              <div
-                className="mt-1.5 truncate font-mono text-[10.5px] text-slate-400"
-                title={`Queried WGS84: ${queryResult.lat.toFixed(5)}, ${queryResult.lon.toFixed(5)} · Snapped 20m center: ${queryResult.pixel_lat.toFixed(5)}, ${queryResult.pixel_lon.toFixed(5)}`}
-              >
-                {formatCompactLatLon(queryResult.pixel_lat, queryResult.pixel_lon)} · Cell r
-                {queryResult.telemetry.pixel_row}, c{queryResult.telemetry.pixel_col}
-              </div>
-            </div>
-
-            {/* Monsoon vs Dry Cards + Surge + Surrounding 60m */}
-            <div className="grid grid-cols-1 gap-2">
-              <SeasonComparisonCard
-                title="Monsoon Water Presence"
-                accentClass="text-cyan-300"
-                barColorClass="bg-cyan-400"
-                freq={queryResult.monsoon_freq}
-                waterCount={queryResult.monsoon_water_count}
-                validCount={queryResult.monsoon_valid_count}
-                wilsonCi={queryResult.monsoon_wilson_ci}
-              />
-              <SeasonComparisonCard
-                title="Dry-Season Baseline"
-                accentClass="text-blue-300"
-                barColorClass="bg-blue-400"
-                freq={queryResult.dry_freq}
-                waterCount={queryResult.dry_water_count}
-                validCount={queryResult.dry_valid_count}
-                wilsonCi={queryResult.dry_wilson_ci}
-              />
-            </div>
-
+            {/* Level 1: Simple Dry vs. Monsoon Comparison Row */}
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2.5">
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                  Monsoon Surge
+              <div className="rounded-lg border border-white/10 bg-[#1A1F27] p-2.5">
+                <div className="text-[11px] font-medium text-[#9CA3AF]">
+                  Dry Winter (Now)
                 </div>
-                <div
-                  className={`mt-0.5 font-mono text-lg font-bold leading-tight ${
-                    queryResult.seasonal_delta >= 0.25
-                      ? "text-rose-300"
-                      : queryResult.seasonal_delta >= 0.1
-                        ? "text-amber-300"
-                        : "text-slate-200"
-                  }`}
-                >
-                  {formatSignedDeltaPercent(queryResult.seasonal_delta)}
+                <div className="mt-1 font-mono text-2xl font-bold leading-none tabular-nums text-[#F3F4F6]">
+                  {formatPercent(queryResult.dry_freq, 0)}
                 </div>
-                <div className="text-[10px] text-slate-500">Monsoon − Dry</div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  <div
+                    className={`h-full rounded-full ${
+                      queryResult.dry_freq >= 0.3
+                        ? "bg-blue-500"
+                        : "bg-slate-400"
+                    }`}
+                    style={{ width: `${dryBarWidth}%` }}
+                  />
+                </div>
               </div>
 
-              <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2.5">
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                  Surrounding 60m
+              <div className="rounded-lg border border-white/10 bg-[#1A1F27] p-2.5">
+                <div className="text-[11px] font-medium text-[#9CA3AF]">
+                  Monsoon (Jun–Nov)
                 </div>
-                <div className="mt-0.5 font-mono text-lg font-bold leading-tight text-cyan-300">
-                  {formatPercent(queryResult.neighborhood_60m_mean_monsoon_freq)}
+                <div className="mt-1 flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-mono text-2xl font-bold leading-none tabular-nums text-[#F3F4F6]">
+                    {formatPercent(queryResult.monsoon_freq, 0)}
+                  </span>
+                  <span
+                    className={`font-mono text-[10.5px] font-medium tabular-nums ${deltaTagColor}`}
+                  >
+                    {deltaTagText}
+                  </span>
                 </div>
-                <div className="text-[10px] text-slate-500">3×3 window mean</div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  <div
+                    className={`h-full rounded-full ${monsoonBarColor}`}
+                    style={{ width: `${monsoonBarWidth}%` }}
+                  />
+                </div>
               </div>
             </div>
 
-            {/* 2023–2026 Yearly Monsoon Trajectory */}
-            <YearlyMonsoonChart yearlyMonsoon={queryResult.yearly_monsoon} />
-
-            {/* Nearest Hotspot Card */}
-            {queryResult.nearest_hotspot ? (
-              <button
-                type="button"
-                onClick={() =>
-                  onFlyToNearestHotspot(
-                    queryResult.nearest_hotspot!.centroid_lat,
-                    queryResult.nearest_hotspot!.centroid_lon,
-                    queryResult.nearest_hotspot!.id,
-                  )
-                }
-                className="flex w-full items-center justify-between rounded-lg border border-amber-500/35 bg-amber-500/8 px-2.5 py-2 text-left transition hover:border-amber-400/70 hover:bg-amber-500/14"
-              >
-                <div>
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-200">
-                    <Flame className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Nearest Hotspot · {queryResult.nearest_hotspot.id}</span>
-                  </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-                    {queryResult.nearest_hotspot.area_hectares.toFixed(2)} ha ·{" "}
-                    {formatSignedDeltaPercent(
-                      queryResult.nearest_hotspot.mean_seasonal_delta,
-                    )}{" "}
-                    surge
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="font-mono text-xs font-semibold text-amber-300">
-                    {queryResult.nearest_hotspot.distance_km.toFixed(2)} km
-                  </div>
-                  <div className="text-[10px] text-amber-200/70">Fly to →</div>
-                </div>
-              </button>
-            ) : null}
-
-            {/* Grounded Bilingual AI Hydrologist & Polly Voice Brief */}
-            <AiHydrologistBriefPanel
+            {/* Level 1: AI Voice Brief Card */}
+            <AiVoiceBriefPanel
               queryResult={queryResult}
               onBriefChange={setActiveBrief}
             />
 
-            {/* Zero-Backend Inspector Action Bar */}
-            <div className="grid grid-cols-2 gap-2">
+            {/* Level 1: Action Row */}
+            <div className="space-y-1.5">
               <button
                 type="button"
-                onClick={handleCopyPlotLink}
-                className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700/85 bg-slate-900/80 px-2 py-1.5 text-[10.5px] font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                onClick={() =>
+                  onCompareSatellite?.(
+                    queryResult.pixel_lat,
+                    queryResult.pixel_lon,
+                  )
+                }
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/15 bg-[#1A1F27] px-3 py-2 text-xs font-medium text-[#F3F4F6] transition hover:border-white/25 hover:bg-[#252B36] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
               >
-                {copied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <span className="text-emerald-300">Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Link2 className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                    <span>Copy Plot Link</span>
-                  </>
-                )}
+                <SplitSquareHorizontal className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+                <span>Compare Dry vs. Monsoon Satellite →</span>
               </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyPlotLink}
+                  className="flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#D1D5DB] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span className="text-emerald-300">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+                      <span>Copy Link</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportWinterBrief}
+                  className="flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#D1D5DB] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+                  <span>Export Memo</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Level 2: Expandable Evidence Accordion (Default Collapsed) */}
+            <div className="rounded-lg border border-white/10 bg-[#1A1F27]">
               <button
                 type="button"
-                onClick={handleExportWinterBrief}
-                className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700/85 bg-slate-900/80 px-2 py-1.5 text-[10.5px] font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+                aria-expanded={evidenceOpen}
+                aria-controls="satellite-evidence-panel"
+                onClick={() => setEvidenceOpen((open) => !open)}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-[#F3F4F6] transition hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
               >
-                <Download className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                <span>Export Winter Brief (.txt)</span>
+                <span>Satellite Evidence &amp; 4-Year Trend</span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-[#9CA3AF] transition-transform duration-200 ${
+                    evidenceOpen ? "rotate-180" : ""
+                  }`}
+                />
               </button>
+
+              {evidenceOpen ? (
+                <div
+                  id="satellite-evidence-panel"
+                  className="space-y-2.5 border-t border-white/10 p-2.5"
+                >
+                  {/* 2023–2026 Monsoon Trajectory */}
+                  <YearlyMonsoonChart yearlyMonsoon={queryResult.yearly_monsoon} />
+
+                  {/* Statistical Confidence (95% Wilson CI + Pass Counts) */}
+                  <div className="space-y-2 rounded-lg border border-white/10 bg-[#12151A] p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="cursor-help text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]"
+                        title={WILSON_CI_TOOLTIP}
+                      >
+                        Likely Range (95% Wilson CI)
+                      </span>
+                      {confMeta ? (
+                        <span className="rounded border border-white/10 bg-[#1A1F27] px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[#D1D5DB]">
+                          {confMeta.label}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <WilsonConfidenceRow
+                      label="Monsoon"
+                      barColorClass={monsoonBarColor}
+                      freq={queryResult.monsoon_freq}
+                      waterCount={queryResult.monsoon_water_count}
+                      validCount={queryResult.monsoon_valid_count}
+                      wilsonCi={queryResult.monsoon_wilson_ci}
+                    />
+
+                    <WilsonConfidenceRow
+                      label="Dry"
+                      barColorClass="bg-blue-400"
+                      freq={queryResult.dry_freq}
+                      waterCount={queryResult.dry_water_count}
+                      validCount={queryResult.dry_valid_count}
+                      wilsonCi={queryResult.dry_wilson_ci}
+                    />
+                  </div>
+
+                  {/* Surrounding 60m + Raw 20m Grid Cell Index */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg border border-white/10 bg-[#12151A] p-2.5">
+                      <div className="text-[10.5px] font-medium text-[#9CA3AF]">
+                        Surrounding 60m
+                      </div>
+                      <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-[#F3F4F6]">
+                        {formatPercent(
+                          queryResult.neighborhood_60m_mean_monsoon_freq,
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[#9CA3AF]">
+                        3×3 window mean
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-white/10 bg-[#12151A] p-2.5">
+                      <div className="text-[10.5px] font-medium text-[#9CA3AF]">
+                        20m Grid Index
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-[#F3F4F6]">
+                        Cell r{queryResult.telemetry.pixel_row}, c
+                        {queryResult.telemetry.pixel_col}
+                      </div>
+                      <div
+                        className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-[#9CA3AF]"
+                        title={queryResult.telemetry.active_run_id}
+                      >
+                        {queryResult.telemetry.active_run_id}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Nearest Flood Zone */}
+                  {queryResult.nearest_hotspot ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onFlyToNearestHotspot(
+                          queryResult.nearest_hotspot!.centroid_lat,
+                          queryResult.nearest_hotspot!.centroid_lon,
+                          queryResult.nearest_hotspot!.id,
+                        )
+                      }
+                      className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-[#12151A] px-2.5 py-2 text-left transition hover:border-white/25 hover:bg-[#222832] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#F3F4F6]">
+                          <Flame className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          <span className="truncate">
+                            Nearest Flood Zone · {queryResult.nearest_hotspot.id}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
+                          {queryResult.nearest_hotspot.area_hectares.toFixed(2)}{" "}
+                          ha ·{" "}
+                          {formatSignedDeltaPercent(
+                            queryResult.nearest_hotspot.mean_seasonal_delta,
+                          )}{" "}
+                          surge
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="font-mono text-xs font-semibold tabular-nums text-amber-300">
+                          {queryResult.nearest_hotspot.distance_km.toFixed(2)} km
+                        </div>
+                        <div className="text-[10px] text-[#9CA3AF]">
+                          Fly to →
+                        </div>
+                      </div>
+                    </button>
+                  ) : null}
+
+                  {/* Optical Honesty Note (Bellandur/Varthur Hyacinth & Foam) */}
+                  {showHyacinthNote ? (
+                    <div
+                      role="note"
+                      className="rounded-lg border border-white/10 bg-[#12151A] px-2.5 py-2 text-[11px] leading-relaxed text-[#9CA3AF]"
+                    >
+                      Optical note: Sentinel-2 tracks open surface water. Dense
+                      water hyacinth or lake foam can temporarily mask open
+                      water in some years—use Before / After Satellite above to
+                      inspect visually.
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </>
         )}
       </div>
 
-      {/* Live Serve-Plane Telemetry Footer */}
-      <div className="border-t border-slate-800/90 bg-slate-950/95 px-3 py-2">
-        <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-          <span className="flex items-center gap-1.5">
-            <Cpu className="h-3 w-3 text-emerald-400" />
-            Live Serve-Plane Telemetry
-          </span>
-          <span
-            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-              queryResult?.telemetry.mvcc_cache_hit
-                ? "bg-emerald-500/15 text-emerald-300"
-                : "bg-amber-500/15 text-amber-300"
-            }`}
-          >
-            MVCC Cache: {queryResult?.telemetry.mvcc_cache_hit ? "HIT" : "MISS"}
-          </span>
+      {/* Single-Line Provenance Footer */}
+      <div className="border-t border-white/10 bg-[#12151A] px-3.5 py-2">
+        <div className="truncate font-mono text-[10px] tabular-nums text-[#9CA3AF]">
+          {queryResult
+            ? `Sentinel-2 20m · AWS S3 read: ${queryResult.telemetry.cog_read_ms.toFixed(1)}ms · ${
+                queryResult.telemetry.mvcc_cache_hit ? "MVCC Hit" : "Live"
+              }`
+            : "Sentinel-2 20m · Querying AWS S3…"}
         </div>
-        {queryResult ? (
-          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[10px] text-slate-300">
-            <div>
-              COG Byte-Range:{" "}
-              <span className="text-cyan-300">
-                {queryResult.telemetry.cog_read_ms.toFixed(2)} ms
-              </span>
-            </div>
-            <div className="text-right">
-              Total Lambda:{" "}
-              <span className="text-emerald-300">
-                {queryResult.telemetry.total_ms.toFixed(2)} ms
-              </span>
-            </div>
-            <div className="col-span-2 truncate text-slate-400">
-              Run:{" "}
-              <span className="text-slate-200">
-                {queryResult.telemetry.active_run_id}
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="font-mono text-[10px] text-slate-500">
-            Awaiting COG byte-range query…
-          </div>
-        )}
       </div>
     </aside>
   );

@@ -439,6 +439,7 @@ export function App() {
         isLoading={queryLoading}
         viewMode={viewMode}
         onFlyToNearestHotspot={handleSelectHotspotCoords}
+        onCompareSatellite={(lat, lon) => { setFlyTarget({ lat, lon, zoom: 14.2, nonce: Date.now() }); handleChangeViewMode("swipe"); }}
       />
 
       {/* Non-blocking Atlas Fetch Warning */}
