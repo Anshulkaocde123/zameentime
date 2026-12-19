@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LeftSidebar } from "../components/LeftSidebar";
 import { PinInspector } from "../components/PinInspector";
-import type { ExplainResponse, QueryResponse } from "../types/atlas";
+import { SystemXRayModal } from "../components/SystemXRayModal";
+import type { ExplainResponse, QueryResponse, RunsResponse } from "../types/atlas";
 
 function makeQueryResult(row: number, col: number): QueryResponse {
   return {
@@ -110,6 +112,21 @@ describe("PinInspector AI Hydrologist Brief panel", () => {
       />,
     );
 
+    expect(screen.getByText("Location Water Report")).toBeInTheDocument();
+    expect(screen.getByText("High Monsoon Surge")).toBeInTheDocument();
+    expect(
+      screen.getByText("12.9369°N, 77.6686°E · Cell r688, c488"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Monsoon Water Presence")).toBeInTheDocument();
+    expect(screen.getByText("Dry-Season Baseline")).toBeInTheDocument();
+    expect(screen.getByText("Monsoon Surge")).toBeInTheDocument();
+    expect(screen.getByText("Surrounding 60m")).toBeInTheDocument();
+    const likelyRange = screen.getByText("Likely range: 12.7–43.4%");
+    expect(likelyRange).toHaveAttribute(
+      "title",
+      "95% Wilson confidence interval across clear Sentinel-2 passes",
+    );
+
     expect(screen.getByText("AI Hydrologist Brief")).toBeInTheDocument();
     const generateBtn = screen.getByRole("button", { name: /Generate Brief & Audio/i });
     fireEvent.click(generateBtn);
@@ -159,5 +176,67 @@ describe("PinInspector AI Hydrologist Brief panel", () => {
       />,
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("renders plain-English LeftSidebar labels with 85% default opacity and non-clipped SystemXRayModal", async () => {
+    render(
+      <LeftSidebar
+        isOpen={true}
+        onToggleOpen={() => {}}
+        activeRunId="bengaluru-20261219-103424"
+        viewMode="heatmap"
+        layerVisibility={{
+          seasonal_expansion: true,
+          permanent_water: true,
+          insufficient_data: false,
+        }}
+        onToggleLayer={() => {}}
+        masterOpacity={85}
+        onOpacityChange={() => {}}
+        presets={[]}
+        selectedPresetKey={null}
+        onSelectPreset={() => {}}
+        hotspots={[]}
+        selectedHotspotId={null}
+        onSelectHotspot={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("Monsoon Water Surge")).toBeInTheDocument();
+    expect(screen.getByText("+12% or more")).toBeInTheDocument();
+    expect(screen.getByText("85%")).toBeInTheDocument();
+
+    const runsPayload: RunsResponse = {
+      city: "bengaluru",
+      active_run_id: "bengaluru-20261219-103424",
+      run_id: "bengaluru-20261219-103424",
+      serve_ms: 14.2,
+      telemetry: {
+        planned: 83,
+        processed: 56,
+        skipped_cloudy: 27,
+        failed: 0,
+        bands_saved_by_scl_pushdown: 45,
+        total_worker_seconds: 136.1,
+        mean_worker_ms: 2430,
+        archive_gb_scanned: 43.7,
+        concurrency: 50,
+      },
+      meta: {
+        completed_at: "2026-12-19T10:35:05Z",
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(JSON.stringify(runsPayload), { status: 200 })),
+    );
+
+    render(<SystemXRayModal isOpen={true} onClose={() => {}} />);
+    await waitFor(() => {
+      expect(screen.getByText("83")).toBeInTheDocument();
+    });
+    expect(screen.getByText("45")).toBeInTheDocument();
+    expect(screen.getByText("50x")).toBeInTheDocument();
+    expect(screen.getByText("2.43s")).toBeInTheDocument();
   });
 });

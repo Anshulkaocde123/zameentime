@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -39,9 +39,13 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -84,11 +88,11 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#080d17] shadow-[0_25px_70px_rgba(0,0,0,0.85)]"
+        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#080d17] shadow-[0_25px_70px_rgba(0,0,0,0.85)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        {/* Sticky Header */}
+        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-slate-800 bg-[#080d17] px-5 py-3.5">
           <div>
             <div className="flex items-center gap-2">
               <Cpu className="h-4 w-4 text-cyan-400" />
@@ -128,8 +132,11 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
           </div>
         </div>
 
-        {/* Body */}
-        <div className="zt-scroll flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        {/* Scrollable Body */}
+        <div
+          ref={bodyRef}
+          className="zt-scroll min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-5 pt-4"
+        >
           {loading && !runsData ? (
             <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-300">
               <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />

@@ -298,6 +298,43 @@ def test_epsg3857_overlay_warping_corners_and_visual_rgb(tmp_path: Path) -> None
     assert int(warped_rgb[..., 3].max()) == 255
 
 
+def test_seasonal_expansion_denoises_single_pass_noise_and_ramps_alpha() -> None:
+    shape = (1, 7)
+    bands = {
+        # Col 0: single-pass urban noise (delta=0.05, water=1, valid=20) -> alpha 0
+        # Col 1: single-pass >= 0.12 (delta=0.20, water=1, valid=5) -> alpha 0 (water < 2)
+        # Col 2: low delta multi-pass (delta=0.10, water=2, valid=20) -> alpha 0 (delta < 0.12)
+        # Col 3: insufficient valid passes (water=1, valid=1) -> alpha 0
+        # Col 4: lower ramp edge (delta=0.12, water=3, valid=25) -> translucent cyan, alpha 90
+        # Col 5: genuine expansion (delta=0.25, water=7, valid=28) -> warm amber, alpha 185
+        # Col 6: high expansion (delta=0.55, water=11, valid=20) -> crimson/coral, alpha 235..255
+        "monsoon_water": np.array([[1, 1, 2, 1, 3, 7, 11]], dtype=np.uint16),
+        "monsoon_valid": np.array([[20, 5, 20, 1, 25, 28, 20]], dtype=np.uint16),
+        "dry_water": np.zeros(shape, dtype=np.uint16),
+        "dry_valid": np.full(shape, 23, dtype=np.uint16),
+    }
+
+    rgba = reducer.render_overlay_rgba_utm(bands)["seasonal_expansion"][0]
+
+    # Single-pass / sub-threshold noise is completely transparent.
+    assert int(rgba[0, 3]) == 0
+    assert int(rgba[1, 3]) == 0
+    assert int(rgba[2, 3]) == 0
+    assert int(rgba[3, 3]) == 0
+
+    # 0.12..0.25 -> translucent cyan (alpha 90..185)
+    assert int(rgba[4, 3]) == 90
+    assert rgba[4, 2] > rgba[4, 0]
+
+    # 0.25..0.45 -> warm amber (alpha 185..230); genuine expansion (delta=0.25, water=7) is visible.
+    assert int(rgba[5, 3]) == 185
+    assert rgba[5, 0] > rgba[5, 1] > rgba[5, 2]
+
+    # >= 0.45 -> high-contrast crimson/coral (alpha 235..255)
+    assert 235 <= int(rgba[6, 3]) <= 255
+    assert rgba[6, 0] > rgba[6, 2] > rgba[6, 1]
+
+
 def test_hotspot_extraction_filtering_and_top_15_ranking() -> None:
     grid = CanonicalGrid(
         crs=CRS.from_epsg(32643),

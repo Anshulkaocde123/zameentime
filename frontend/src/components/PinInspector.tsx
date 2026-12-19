@@ -38,6 +38,12 @@ interface PinInspectorProps {
 
 const TRAJECTORY_YEARS = ["2023", "2024", "2025", "2026"] as const;
 
+function formatCompactLatLon(lat: number, lon: number): string {
+  const latHem = lat >= 0 ? "N" : "S";
+  const lonHem = lon >= 0 ? "E" : "W";
+  return `${Math.abs(lat).toFixed(4)}°${latHem}, ${Math.abs(lon).toFixed(4)}°${lonHem}`;
+}
+
 function SeasonComparisonCard({
   title,
   accentClass,
@@ -70,19 +76,22 @@ function SeasonComparisonCard({
         </span>
       </div>
 
-      <div className="mt-1 flex items-baseline justify-between">
-        <span className="font-mono text-xl font-bold text-slate-100">
+      <div className="mt-0.5 flex items-baseline justify-between gap-2">
+        <span className="font-mono text-xl font-bold leading-tight text-slate-100">
           {formatPercent(freq)}
         </span>
-        <span className="font-mono text-[10px] text-slate-400">
-          95% CI {formatWilsonRange(wilsonCi)}
+        <span
+          className="cursor-help font-mono text-[10px] text-slate-400 underline decoration-slate-600/70 decoration-dotted underline-offset-2"
+          title="95% Wilson confidence interval across clear Sentinel-2 passes"
+        >
+          Likely range: {formatWilsonRange(wilsonCi)}
         </span>
       </div>
 
       {/* Visual 95% Wilson CI Whisker Track */}
       <div
-        className="relative mt-2 h-2.5 w-full rounded-full bg-slate-800/90"
-        title={`95% Wilson CI: ${formatWilsonRange(wilsonCi)}`}
+        className="relative mt-1.5 h-2 w-full rounded-full bg-slate-800/90"
+        title="95% Wilson confidence interval across clear Sentinel-2 passes"
       >
         <div
           className={`absolute top-1/2 h-1 -translate-y-1/2 rounded-full opacity-80 ${barColorClass}`}
@@ -92,15 +101,15 @@ function SeasonComparisonCard({
           }}
         />
         <div
-          className={`absolute top-1/2 h-2.5 w-0.5 -translate-y-1/2 ${barColorClass}`}
+          className={`absolute top-1/2 h-2 w-0.5 -translate-y-1/2 ${barColorClass}`}
           style={{ left: `${loPct}%` }}
         />
         <div
-          className={`absolute top-1/2 h-2.5 w-0.5 -translate-y-1/2 ${barColorClass}`}
+          className={`absolute top-1/2 h-2 w-0.5 -translate-y-1/2 ${barColorClass}`}
           style={{ left: `${hiPct}%` }}
         />
         <div
-          className="absolute top-1/2 h-3 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-slate-950 bg-white shadow"
+          className="absolute top-1/2 h-2.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-slate-950 bg-white shadow"
           style={{ left: `${pointPct}%` }}
         />
       </div>
@@ -113,15 +122,16 @@ function YearlyMonsoonChart({
 }: {
   yearlyMonsoon: Record<string, YearlyMonsoonPoint>;
 }) {
-  const chartHeight = 82;
-  const barWidth = 34;
-  const gap = 36;
-  const leftPad = 24;
-  const totalWidth = leftPad + TRAJECTORY_YEARS.length * barWidth + (TRAJECTORY_YEARS.length - 1) * gap + 12;
+  const chartHeight = 56;
+  const barWidth = 38;
+  const gap = 44;
+  const leftPad = 26;
+  const totalWidth =
+    leftPad + TRAJECTORY_YEARS.length * barWidth + (TRAJECTORY_YEARS.length - 1) * gap + 12;
 
   return (
     <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2.5">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-1.5 flex items-center justify-between">
         <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           <TrendingUp className="h-3.5 w-3.5 text-cyan-400" />
           <span>2023–2026 Monsoon Trajectory</span>
@@ -130,8 +140,8 @@ function YearlyMonsoonChart({
       </div>
 
       <svg
-        viewBox={`0 0 ${totalWidth} ${chartHeight + 34}`}
-        className="w-full overflow-visible"
+        viewBox={`0 0 ${totalWidth} ${chartHeight + 35}`}
+        className="h-[95px] w-full overflow-visible"
         role="img"
         aria-label="2023 to 2026 yearly monsoon water frequency bar chart"
       >
@@ -198,7 +208,7 @@ function YearlyMonsoonChart({
               </text>
               <text
                 x={x + barWidth / 2}
-                y={chartHeight + 24}
+                y={chartHeight + 23}
                 textAnchor="middle"
                 fill="#cbd5e1"
                 fontSize="9.5"
@@ -294,7 +304,7 @@ function AiHydrologistBriefPanel({
   return (
     <section
       aria-label="AI Hydrologist Brief"
-      className="rounded-lg border border-cyan-500/30 bg-slate-900/70 p-3 shadow-[0_0_24px_rgba(34,211,238,0.06)]"
+      className="rounded-lg border border-cyan-500/30 bg-slate-900/70 p-2.5 shadow-[0_0_24px_rgba(34,211,238,0.06)]"
     >
       {/* Header + Bilingual Language Pill Toggle */}
       <div className="flex items-center justify-between gap-2">
@@ -342,7 +352,7 @@ function AiHydrologistBriefPanel({
         type="button"
         onClick={handleGenerateBrief}
         disabled={loading}
-        className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/45 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:border-cyan-400 hover:bg-cyan-500/25 disabled:cursor-wait disabled:opacity-70"
+        className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-500/45 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-100 transition hover:border-cyan-400 hover:bg-cyan-500/25 disabled:cursor-wait disabled:opacity-70"
       >
         {loading ? (
           <>
@@ -438,12 +448,12 @@ export function PinInspector({
       <button
         type="button"
         onClick={onToggleOpen}
-        aria-label="Open pixel hydrology inspector"
+        aria-label="Open location water report"
         className="fixed right-4 top-16 z-30 flex items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-950/88 px-3 py-2 text-xs font-medium text-slate-200 shadow-xl backdrop-blur-md transition hover:border-cyan-400/50 hover:text-cyan-200"
       >
         <ChevronLeft className="h-3.5 w-3.5 text-slate-400" />
         <Activity className="h-3.5 w-3.5 text-cyan-400" />
-        <span>Pixel Inspector</span>
+        <span>Water Report</span>
       </button>
     );
   }
@@ -455,15 +465,15 @@ export function PinInspector({
 
   return (
     <aside
-      aria-label="Pixel hydrology and serve-plane latency inspector"
+      aria-label="Location water report and serve-plane latency inspector"
       className="fixed bottom-4 right-4 top-16 z-30 flex w-[372px] flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/88 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl"
     >
       {/* Inspector Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 px-3.5 py-2.5">
+      <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2">
         <div className="flex items-center gap-2">
           <Compass className="h-4 w-4 text-cyan-400" />
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Pixel Hydrology Inspector
+            Location Water Report
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -482,7 +492,7 @@ export function PinInspector({
       </div>
 
       {/* Body */}
-      <div className="zt-scroll flex-1 space-y-3 overflow-y-auto px-3.5 py-3">
+      <div className="zt-scroll flex-1 space-y-2 overflow-y-auto px-3 py-2.5">
         {!queryResult ? (
           <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-lg border border-slate-800/70 bg-slate-900/40 p-4 text-center">
             <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
@@ -493,8 +503,8 @@ export function PinInspector({
           </div>
         ) : (
           <>
-            {/* Coordinates + Snapped Grid Cell + Risk/Confidence Badges */}
-            <div className="rounded-lg border border-slate-800/80 bg-slate-900/65 p-3">
+            {/* Verdict Badges + Single-Line Location & Cell Bar */}
+            <div className="rounded-lg border border-slate-800/80 bg-slate-900/65 p-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 {riskMeta ? (
                   <span
@@ -513,32 +523,19 @@ export function PinInspector({
                 ) : null}
               </div>
 
-              <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px]">
-                <div className="rounded border border-slate-800/70 bg-slate-950/60 px-2 py-1.5">
-                  <div className="text-[10px] text-slate-400">Queried WGS84</div>
-                  <div className="mt-0.5 font-mono text-slate-200">
-                    {queryResult.lat.toFixed(5)}, {queryResult.lon.toFixed(5)}
-                  </div>
-                </div>
-                <div className="rounded border border-slate-800/70 bg-slate-950/60 px-2 py-1.5">
-                  <div className="text-[10px] text-slate-400">20m Grid Cell</div>
-                  <div className="mt-0.5 font-mono text-cyan-300">
-                    r{queryResult.telemetry.pixel_row} · c{queryResult.telemetry.pixel_col}
-                  </div>
-                </div>
-              </div>
-              <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
-                <span>Snapped pixel center</span>
-                <span className="font-mono text-slate-300">
-                  {queryResult.pixel_lat.toFixed(5)}, {queryResult.pixel_lon.toFixed(5)}
-                </span>
+              <div
+                className="mt-1.5 truncate font-mono text-[10.5px] text-slate-400"
+                title={`Queried WGS84: ${queryResult.lat.toFixed(5)}, ${queryResult.lon.toFixed(5)} · Snapped 20m center: ${queryResult.pixel_lat.toFixed(5)}, ${queryResult.pixel_lon.toFixed(5)}`}
+              >
+                {formatCompactLatLon(queryResult.pixel_lat, queryResult.pixel_lon)} · Cell r
+                {queryResult.telemetry.pixel_row}, c{queryResult.telemetry.pixel_col}
               </div>
             </div>
 
-            {/* Monsoon vs Dry Cards + Delta + 60m Neighborhood */}
+            {/* Monsoon vs Dry Cards + Surge + Surrounding 60m */}
             <div className="grid grid-cols-1 gap-2">
               <SeasonComparisonCard
-                title="Monsoon Frequency"
+                title="Monsoon Water Presence"
                 accentClass="text-cyan-300"
                 barColorClass="bg-cyan-400"
                 freq={queryResult.monsoon_freq}
@@ -547,7 +544,7 @@ export function PinInspector({
                 wilsonCi={queryResult.monsoon_wilson_ci}
               />
               <SeasonComparisonCard
-                title="Dry Baseline Frequency"
+                title="Dry-Season Baseline"
                 accentClass="text-blue-300"
                 barColorClass="bg-blue-400"
                 freq={queryResult.dry_freq}
@@ -560,10 +557,10 @@ export function PinInspector({
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2.5">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                  Seasonal Delta
+                  Monsoon Surge
                 </div>
                 <div
-                  className={`mt-1 font-mono text-lg font-bold ${
+                  className={`mt-0.5 font-mono text-lg font-bold leading-tight ${
                     queryResult.seasonal_delta >= 0.25
                       ? "text-rose-300"
                       : queryResult.seasonal_delta >= 0.1
@@ -578,9 +575,9 @@ export function PinInspector({
 
               <div className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-2.5">
                 <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                  60m Neighborhood
+                  Surrounding 60m
                 </div>
-                <div className="mt-1 font-mono text-lg font-bold text-cyan-300">
+                <div className="mt-0.5 font-mono text-lg font-bold leading-tight text-cyan-300">
                   {formatPercent(queryResult.neighborhood_60m_mean_monsoon_freq)}
                 </div>
                 <div className="text-[10px] text-slate-500">3×3 window mean</div>
@@ -601,7 +598,7 @@ export function PinInspector({
                     queryResult.nearest_hotspot!.id,
                   )
                 }
-                className="flex w-full items-center justify-between rounded-lg border border-amber-500/35 bg-amber-500/8 px-3 py-2 text-left transition hover:border-amber-400/70 hover:bg-amber-500/14"
+                className="flex w-full items-center justify-between rounded-lg border border-amber-500/35 bg-amber-500/8 px-2.5 py-2 text-left transition hover:border-amber-400/70 hover:bg-amber-500/14"
               >
                 <div>
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-200">
@@ -613,7 +610,7 @@ export function PinInspector({
                     {formatSignedDeltaPercent(
                       queryResult.nearest_hotspot.mean_seasonal_delta,
                     )}{" "}
-                    delta
+                    surge
                   </div>
                 </div>
                 <div className="text-right">
@@ -632,7 +629,7 @@ export function PinInspector({
       </div>
 
       {/* Live Serve-Plane Telemetry Footer */}
-      <div className="border-t border-slate-800/90 bg-slate-950/95 px-3.5 py-2.5">
+      <div className="border-t border-slate-800/90 bg-slate-950/95 px-3 py-2">
         <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
           <span className="flex items-center gap-1.5">
             <Cpu className="h-3 w-3 text-emerald-400" />

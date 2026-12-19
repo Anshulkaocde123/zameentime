@@ -386,6 +386,11 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
       expect(meta.label.length).toBeGreaterThan(0);
       expect(meta.badgeClass.length).toBeGreaterThan(0);
     }
+    expect(getRiskBadgeMeta("HIGH_SEASONAL_EXPANSION").label).toBe("High Monsoon Surge");
+    expect(getRiskBadgeMeta("MODERATE_SEASONAL_WATER").label).toBe("Moderate Seasonal Water");
+    expect(getRiskBadgeMeta("PERMANENT_WATER").label).toBe("Permanent Water Body");
+    expect(getRiskBadgeMeta("LOW_SIGNAL_DRY").label).toBe("Usually Dry");
+    expect(getRiskBadgeMeta("INSUFFICIENT_DATA").label).toBe("Cloud-Obscured / Low Data");
     expect(getRiskBadgeMeta("HIGH_SEASONAL_EXPANSION").badgeClass).toContain("rose");
     expect(getRiskBadgeMeta("PERMANENT_WATER").badgeClass).toContain("blue");
 

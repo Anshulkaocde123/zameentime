@@ -53,35 +53,35 @@ export interface RiskBadgeMeta {
 
 const RISK_META: Record<RiskClass, RiskBadgeMeta> = {
   PERMANENT_WATER: {
-    label: "Permanent Water",
-    shortLabel: "PERMANENT WATER",
+    label: "Permanent Water Body",
+    shortLabel: "Permanent Water Body",
     badgeClass:
       "bg-blue-500/15 text-blue-300 border border-blue-400/40 shadow-[0_0_12px_rgba(59,130,246,0.18)]",
     dotClass: "bg-blue-400",
   },
   HIGH_SEASONAL_EXPANSION: {
-    label: "High Seasonal Expansion",
-    shortLabel: "HIGH SEASONAL EXPANSION",
+    label: "High Monsoon Surge",
+    shortLabel: "High Monsoon Surge",
     badgeClass:
       "bg-rose-500/15 text-rose-300 border border-rose-400/45 shadow-[0_0_12px_rgba(244,63,94,0.2)]",
     dotClass: "bg-rose-400",
   },
   MODERATE_SEASONAL_WATER: {
     label: "Moderate Seasonal Water",
-    shortLabel: "MODERATE SEASONAL WATER",
+    shortLabel: "Moderate Seasonal Water",
     badgeClass:
       "bg-amber-500/15 text-amber-300 border border-amber-400/40 shadow-[0_0_12px_rgba(245,158,11,0.16)]",
     dotClass: "bg-amber-400",
   },
   LOW_SIGNAL_DRY: {
-    label: "Low Signal / Dry Land",
-    shortLabel: "LOW SIGNAL DRY",
+    label: "Usually Dry",
+    shortLabel: "Usually Dry",
     badgeClass: "bg-slate-700/45 text-slate-200 border border-slate-600/60",
     dotClass: "bg-slate-400",
   },
   INSUFFICIENT_DATA: {
-    label: "Insufficient Data",
-    shortLabel: "INSUFFICIENT DATA",
+    label: "Cloud-Obscured / Low Data",
+    shortLabel: "Cloud-Obscured / Low Data",
     badgeClass: "bg-zinc-800/70 text-zinc-300 border border-zinc-600/60",
     dotClass: "bg-zinc-400",
   },

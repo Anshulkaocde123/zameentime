@@ -229,40 +229,98 @@ def _compute_seasonal_frequencies(
     return m_freq, m_valid, d_freq, d_valid
 
 
+def _apply_ramp_segment(
+    mask: np.ndarray,
+    d: np.ndarray,
+    d_lo: float,
+    d_hi: float,
+    rgb_lo: tuple[float, float, float],
+    rgb_hi: tuple[float, float, float],
+    alpha_lo: float,
+    alpha_hi: float,
+    r: np.ndarray,
+    g: np.ndarray,
+    b: np.ndarray,
+    a: np.ndarray,
+) -> None:
+    if not np.any(mask):
+        return
+    u = np.clip((d[mask] - d_lo) / (d_hi - d_lo), 0.0, 1.0)
+    r[mask] = rgb_lo[0] + (rgb_hi[0] - rgb_lo[0]) * u
+    g[mask] = rgb_lo[1] + (rgb_hi[1] - rgb_lo[1]) * u
+    b[mask] = rgb_lo[2] + (rgb_hi[2] - rgb_lo[2]) * u
+    a[mask] = alpha_lo + (alpha_hi - alpha_lo) * u
+
+
 def render_overlay_rgba_utm(bands: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
     """Render thematic RGBA overlays on the canonical UTM grid."""
     m_freq, m_valid, d_freq, d_valid = _compute_seasonal_frequencies(bands)
+    m_water = bands["monsoon_water"]
     h, w = m_valid.shape
 
-    # 1. Seasonal expansion heatmap: cyan -> amber -> crimson where delta > 0 & monsoon_valid >= 2.
-    delta = np.where(m_valid >= 2, np.maximum(0.0, m_freq - d_freq), np.float32(0.0))
+    # 1. Seasonal expansion heatmap: suppress single-pass / low-delta urban noise
+    # (delta < 0.12 OR monsoon_water < 2 OR monsoon_valid < 2 -> alpha 0),
+    # then progressive ramp: cyan (0.12..0.25) -> amber (0.25..0.45) -> crimson/coral (>= 0.45).
+    delta = np.round(
+        np.maximum(0.0, m_freq.astype(np.float64) - d_freq.astype(np.float64)),
+        6,
+    )
+    visible = (m_valid >= 2) & (m_water >= 2) & (delta >= 0.12)
     seasonal_rgba = np.zeros((h, w, 4), dtype=np.uint8)
-    pos = delta > 0.0
-    if np.any(pos):
-        t = np.clip(delta[pos], 0.0, 1.0)
-        low = t <= 0.5
-        r = np.empty_like(t, dtype=np.float32)
-        g = np.empty_like(t, dtype=np.float32)
-        b = np.empty_like(t, dtype=np.float32)
+    if np.any(visible):
+        d = delta[visible].astype(np.float32)
+        r = np.empty_like(d, dtype=np.float32)
+        g = np.empty_like(d, dtype=np.float32)
+        b = np.empty_like(d, dtype=np.float32)
+        a = np.empty_like(d, dtype=np.float32)
 
-        # cyan (0, 229, 255) -> amber (255, 191, 0)
-        u_low = np.where(low, t / 0.5, 0.0)
-        r[low] = 255.0 * u_low[low]
-        g[low] = 229.0 + (191.0 - 229.0) * u_low[low]
-        b[low] = 255.0 * (1.0 - u_low[low])
+        _apply_ramp_segment(
+            d < 0.25,
+            d,
+            0.12,
+            0.25,
+            (0.0, 205.0, 255.0),
+            (34.0, 229.0, 255.0),
+            90.0,
+            185.0,
+            r,
+            g,
+            b,
+            a,
+        )
+        _apply_ramp_segment(
+            (d >= 0.25) & (d < 0.45),
+            d,
+            0.25,
+            0.45,
+            (255.0, 196.0, 20.0),
+            (249.0, 115.0, 22.0),
+            185.0,
+            230.0,
+            r,
+            g,
+            b,
+            a,
+        )
+        _apply_ramp_segment(
+            d >= 0.45,
+            d,
+            0.45,
+            1.0,
+            (244.0, 63.0, 94.0),
+            (220.0, 20.0, 60.0),
+            235.0,
+            255.0,
+            r,
+            g,
+            b,
+            a,
+        )
 
-        # amber (255, 191, 0) -> crimson (220, 20, 60)
-        high = ~low
-        u_high = np.where(high, (t - 0.5) / 0.5, 0.0)
-        r[high] = 255.0 + (220.0 - 255.0) * u_high[high]
-        g[high] = 191.0 + (20.0 - 191.0) * u_high[high]
-        b[high] = 60.0 * u_high[high]
-
-        a = np.clip(110.0 + 145.0 * t, 110.0, 255.0)
-        seasonal_rgba[pos, 0] = np.round(r).astype(np.uint8)
-        seasonal_rgba[pos, 1] = np.round(g).astype(np.uint8)
-        seasonal_rgba[pos, 2] = np.round(b).astype(np.uint8)
-        seasonal_rgba[pos, 3] = np.round(a).astype(np.uint8)
+        seasonal_rgba[visible, 0] = np.round(r).astype(np.uint8)
+        seasonal_rgba[visible, 1] = np.round(g).astype(np.uint8)
+        seasonal_rgba[visible, 2] = np.round(b).astype(np.uint8)
+        seasonal_rgba[visible, 3] = np.round(a).astype(np.uint8)
 
     # 2. Permanent water: deep cobalt blue where dry_freq >= 0.5 and dry_valid >= 2.
     perm_mask = (d_valid >= 2) & (d_freq >= 0.5)

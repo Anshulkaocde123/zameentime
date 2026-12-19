@@ -41,8 +41,8 @@ const LAYER_ITEMS: Array<{
 }> = [
   {
     key: "seasonal_expansion",
-    label: "Seasonal Expansion",
-    hint: "Monsoon − Dry delta (> 0)",
+    label: "Monsoon Water Surge",
+    hint: "+12% or more",
     swatchClass:
       "bg-gradient-to-r from-cyan-400 via-amber-400 to-rose-500",
   },
@@ -213,7 +213,7 @@ export function LeftSidebar({
               className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-cyan-400 disabled:cursor-not-allowed disabled:opacity-45"
             />
             <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
-              <span>Cyan → Amber → Crimson (Δ)</span>
+              <span>Cyan → Amber → Crimson (+12%+)</span>
               <span>Cobalt (Perm) · Slate (&lt;2)</span>
             </div>
           </div>

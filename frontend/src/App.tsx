@@ -37,7 +37,7 @@ export function App() {
     permanent_water: true,
     insufficient_data: false,
   });
-  const [masterOpacity, setMasterOpacity] = useState<number>(100);
+  const [masterOpacity, setMasterOpacity] = useState<number>(85);
 
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(true);
   const [rightInspectorOpen, setRightInspectorOpen] = useState<boolean>(true);
