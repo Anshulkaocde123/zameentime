@@ -9,6 +9,33 @@ export type RiskClass =
 
 export type ViewMode = "heatmap" | "swipe";
 
+export type PersonaMode = "homebuyer" | "civic";
+
+export type WinterVerdictTone =
+  | "red"
+  | "amber"
+  | "blue-amber"
+  | "green"
+  | "slate";
+
+export interface WinterDecisionVerdict {
+  riskClass: RiskClass;
+  tone: WinterVerdictTone;
+  badgeLabel: string;
+  headlineCopy: string;
+  cardClass: string;
+  badgeClass: string;
+  dotClass: string;
+}
+
+export interface BengaluruLocality {
+  name: string;
+  category: "Lake" | "Tech Corridor" | "Neighborhood";
+  lat: number;
+  lon: number;
+  keywords?: string[];
+}
+
 export type OverlayLayerKey =
   | "seasonal_expansion"
   | "permanent_water"

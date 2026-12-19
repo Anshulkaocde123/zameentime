@@ -429,17 +429,17 @@ export function AtlasMap({
     }
   }, [pinCoords, mapLoaded]);
 
-  // Smooth flyTo when user picks a calibration preset or hotspot.
+  // Smooth flyTo when user picks a calibration preset, locality, URL permalink, or hotspot.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !flyTarget) return;
+    if (!map || !mapLoaded || !flyTarget) return;
     map.flyTo({
       center: [flyTarget.lon, flyTarget.lat],
       zoom: flyTarget.zoom ?? Math.max(map.getZoom(), 13.6),
       duration: 900,
       essential: true,
     });
-  }, [flyTarget]);
+  }, [flyTarget, mapLoaded]);
 
   const leftOffsetPx = leftSidebarOpen ? 344 : 20;
   const rightOffsetPx = rightInspectorOpen ? 400 : 20;

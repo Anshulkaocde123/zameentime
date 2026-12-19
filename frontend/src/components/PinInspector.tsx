@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
   Cpu,
+  Download,
   Flame,
+  Link2,
   Loader2,
   Sparkles,
   TrendingUp,
@@ -17,15 +20,20 @@ import { explainPixel } from "../api/client";
 import type {
   ExplainLanguage,
   ExplainResponse,
+  PersonaMode,
   QueryResponse,
+  ViewMode,
   YearlyMonsoonPoint,
 } from "../types/atlas";
 import {
+  buildPlotPermalink,
+  buildWinterBriefText,
   formatPercent,
   formatSignedDeltaPercent,
   formatWilsonRange,
   getConfidenceBadgeMeta,
   getRiskBadgeMeta,
+  getWinterDecisionVerdict,
 } from "../utils/format";
 
 interface PinInspectorProps {
@@ -33,6 +41,7 @@ interface PinInspectorProps {
   onToggleOpen: () => void;
   queryResult: QueryResponse | null;
   isLoading: boolean;
+  viewMode?: ViewMode;
   onFlyToNearestHotspot: (lat: number, lon: number, id: string) => void;
 }
 
@@ -237,20 +246,25 @@ function YearlyMonsoonChart({
 
 function AiHydrologistBriefPanel({
   queryResult,
+  onBriefChange,
 }: {
   queryResult: QueryResponse;
+  onBriefChange?: (brief: ExplainResponse | null) => void;
 }) {
   const [lang, setLang] = useState<ExplainLanguage>("en");
   const [brief, setBrief] = useState<ExplainResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const onBriefChangeRef = useRef(onBriefChange);
+  onBriefChangeRef.current = onBriefChange;
 
   const pixelKey = `${queryResult.telemetry.active_run_id}:${queryResult.telemetry.pixel_row}:${queryResult.telemetry.pixel_col}`;
 
   useEffect(() => {
     abortRef.current?.abort();
     setBrief(null);
+    onBriefChangeRef.current?.(null);
     setError(null);
     setLoading(false);
   }, [pixelKey]);
@@ -266,6 +280,7 @@ function AiHydrologistBriefPanel({
     abortRef.current?.abort();
     setLang(nextLang);
     setBrief(null);
+    onBriefChangeRef.current?.(null);
     setError(null);
     setLoading(false);
   };
@@ -289,6 +304,7 @@ function AiHydrologistBriefPanel({
       });
       if (controller.signal.aborted) return;
       setBrief(response);
+      onBriefChangeRef.current?.(response);
       setLoading(false);
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
@@ -441,8 +457,35 @@ export function PinInspector({
   onToggleOpen,
   queryResult,
   isLoading,
+  viewMode = "heatmap",
   onFlyToNearestHotspot,
 }: PinInspectorProps) {
+  const [persona, setPersona] = useState<PersonaMode>("homebuyer");
+  const [activeBrief, setActiveBrief] = useState<ExplainResponse | null>(null);
+  const [copied, setCopied] = useState<boolean>(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const pixelKey = queryResult
+    ? `${queryResult.telemetry.active_run_id}:${queryResult.telemetry.pixel_row}:${queryResult.telemetry.pixel_col}`
+    : "none";
+
+  useEffect(() => {
+    setCopied(false);
+    setActiveBrief(null);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, [pixelKey]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   if (!isOpen) {
     return (
       <button
@@ -462,31 +505,140 @@ export function PinInspector({
   const confMeta = queryResult
     ? getConfidenceBadgeMeta(queryResult.confidence_tier)
     : null;
+  const winterVerdict = queryResult
+    ? getWinterDecisionVerdict(queryResult, persona)
+    : null;
+
+  const handleCopyPlotLink = async () => {
+    if (!queryResult) return;
+    const permalink = buildPlotPermalink(
+      queryResult.lat,
+      queryResult.lon,
+      viewMode,
+    );
+    let success = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(permalink);
+        success = true;
+      }
+    } catch {
+      success = false;
+    }
+    if (!success && typeof document !== "undefined") {
+      const ta = document.createElement("textarea");
+      ta.value = permalink;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        success = true;
+      } catch {
+        success = false;
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+    if (success) {
+      setCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
+    }
+  };
+
+  const handleExportWinterBrief = () => {
+    if (!queryResult || !winterVerdict) return;
+    const permalink = buildPlotPermalink(
+      queryResult.lat,
+      queryResult.lon,
+      viewMode,
+    );
+    const memoText = buildWinterBriefText({
+      queryResult,
+      persona,
+      verdict: winterVerdict,
+      brief: activeBrief,
+      permalink,
+    });
+    const blob = new Blob([memoText], { type: "text/plain;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = `zameentime-winter-brief-r${queryResult.telemetry.pixel_row}-c${queryResult.telemetry.pixel_col}.txt`;
+    document.body.appendChild(anchor);
+    try {
+      anchor.click();
+    } finally {
+      document.body.removeChild(anchor);
+      URL.revokeObjectURL(objectUrl);
+    }
+  };
 
   return (
     <aside
       aria-label="Location water report and serve-plane latency inspector"
       className="fixed bottom-4 right-4 top-16 z-30 flex w-[372px] flex-col overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/88 shadow-[0_20px_50px_rgba(0,0,0,0.65)] backdrop-blur-xl"
     >
-      {/* Inspector Header */}
-      <div className="flex items-center justify-between border-b border-slate-800/80 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <Compass className="h-4 w-4 text-cyan-400" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Location Water Report
-          </span>
+      {/* Inspector Header + Audience Persona Switch */}
+      <div className="border-b border-slate-800/80 px-3 py-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Compass className="h-4 w-4 text-cyan-400" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-200">
+              Location Water Report
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {isLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
+            ) : null}
+            <button
+              type="button"
+              onClick={onToggleOpen}
+              aria-label="Collapse right inspector"
+              className="rounded-md border border-slate-800 bg-slate-900/70 p-1 text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {isLoading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-          ) : null}
+
+        <div
+          role="group"
+          aria-label="Audience perspective"
+          className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-slate-800/90 bg-slate-900/80 p-0.5"
+        >
           <button
             type="button"
-            onClick={onToggleOpen}
-            aria-label="Collapse right inspector"
-            className="rounded-md border border-slate-800 bg-slate-900/70 p-1 text-slate-400 transition hover:border-slate-700 hover:text-slate-200"
+            onClick={() => setPersona("homebuyer")}
+            aria-pressed={persona === "homebuyer"}
+            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+              persona === "homebuyer"
+                ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.45)]"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
           >
-            <ChevronRight className="h-4 w-4" />
+            Homebuyer / Tenant
+          </button>
+          <button
+            type="button"
+            onClick={() => setPersona("civic")}
+            aria-pressed={persona === "civic"}
+            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+              persona === "civic"
+                ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.45)]"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            Civic Planner
           </button>
         </div>
       </div>
@@ -503,6 +655,31 @@ export function PinInspector({
           </div>
         ) : (
           <>
+            {/* Instant-Read Winter Decision Card */}
+            {winterVerdict ? (
+              <section
+                aria-label="Winter decision verdict"
+                className={`rounded-lg border p-2.5 ${winterVerdict.cardClass}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wider ${winterVerdict.badgeClass}`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${winterVerdict.dotClass}`}
+                    />
+                    {winterVerdict.badgeLabel}
+                  </span>
+                  <span className="text-[10px] font-medium text-slate-300/80">
+                    {persona === "homebuyer" ? "Homebuyer Brief" : "Civic Action"}
+                  </span>
+                </div>
+                <p className="mt-2 text-[11.5px] leading-relaxed text-slate-100">
+                  {winterVerdict.headlineCopy}
+                </p>
+              </section>
+            ) : null}
+
             {/* Verdict Badges + Single-Line Location & Cell Bar */}
             <div className="rounded-lg border border-slate-800/80 bg-slate-900/65 p-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -623,7 +800,39 @@ export function PinInspector({
             ) : null}
 
             {/* Grounded Bilingual AI Hydrologist & Polly Voice Brief */}
-            <AiHydrologistBriefPanel queryResult={queryResult} />
+            <AiHydrologistBriefPanel
+              queryResult={queryResult}
+              onBriefChange={setActiveBrief}
+            />
+
+            {/* Zero-Backend Inspector Action Bar */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleCopyPlotLink}
+                className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700/85 bg-slate-900/80 px-2 py-1.5 text-[10.5px] font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <span className="text-emerald-300">Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                    <span>Copy Plot Link</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportWinterBrief}
+                className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700/85 bg-slate-900/80 px-2 py-1.5 text-[10.5px] font-semibold text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+                <span>Export Winter Brief (.txt)</span>
+              </button>
+            </div>
           </>
         )}
       </div>

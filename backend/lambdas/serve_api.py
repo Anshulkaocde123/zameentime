@@ -40,6 +40,7 @@ __all__ = [
     "HYDROLOGICAL_YEARS",
     "MVCC_TTL_SECONDS",
     "OVERLAY_NAMES",
+    "OVERLAY_PRESIGNED_URL_TTL_SECONDS",
     "PRESIGNED_URL_TTL_SECONDS",
     "SUPPORTED_CITIES",
     "classify_confidence_tier",
@@ -53,6 +54,7 @@ __all__ = [
 ]
 
 DEFAULT_CONCURRENCY: int = 50
+OVERLAY_PRESIGNED_URL_TTL_SECONDS: int = 21600
 
 CORS_HEADERS: dict[str, str] = {
     "Access-Control-Allow-Origin": "*",
@@ -120,7 +122,7 @@ def _handle_atlas(city: str, t_start: float) -> dict[str, Any]:
         overlay_urls[name] = s3.generate_presigned_url(
             "get_object",
             Params={"Bucket": bucket, "Key": key},
-            ExpiresIn=PRESIGNED_URL_TTL_SECONDS,
+            ExpiresIn=OVERLAY_PRESIGNED_URL_TTL_SECONDS,
         )
 
     raw_calibration = summary.get("calibration_validation")
@@ -145,7 +147,7 @@ def _handle_atlas(city: str, t_start: float) -> dict[str, Any]:
             "updated_at": updated_at,
             "overlay_corners": overlay_corners,
             "overlay_urls": overlay_urls,
-            "overlay_expires_in": PRESIGNED_URL_TTL_SECONDS,
+            "overlay_expires_in": OVERLAY_PRESIGNED_URL_TTL_SECONDS,
             "summary": summary,
             "hotspots": hotspots,
             "calibration_points": calibration_points,

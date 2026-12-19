@@ -12,13 +12,14 @@ import pytest
 import rasterio
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from rasterio.errors import RasterioIOError
 from rasterio.session import AWSSession
 from rasterio.windows import Window
 
 from backend.core.config import BENGALURU_BBOX, CALIBRATION_POINTS
 from backend.core.grid import BENGALURU_GRID
 from backend.core.physics import wilson_interval
-from backend.lambdas import reducer, serve_api
+from backend.lambdas import _query_core, reducer, serve_api
 from backend.lambdas._aws import to_dynamodb_safe
 
 
@@ -406,14 +407,14 @@ def test_atlas_endpoint_sigv4_presigned_urls_and_s3_summary_fallback(
     assert body["city"] == "bengaluru"
     assert body["active_run_id"] == "bengaluru-run-fallback"
     assert body["updated_at"] == "2026-12-19T10:00:00+00:00"
-    assert body["overlay_expires_in"] == 3600
+    assert body["overlay_expires_in"] == 21600
     assert set(body["overlay_urls"].keys()) == set(serve_api.OVERLAY_NAMES)
     assert set(body["calibration_points"].keys()) == set(CALIBRATION_POINTS.keys())
     assert body["hotspots"] == hotspots
     assert body["summary"]["planned"] == 48
     assert body["serve_ms"] >= 0.0
 
-    # Verify fallback read summary.json from S3 and all 5 URLs use SigV4 with ExpiresIn=3600.
+    # Verify fallback read summary.json from S3 and all 5 URLs use SigV4 with ExpiresIn=21600.
     assert ("test-atlas-bucket", "runs/bengaluru-run-fallback/summary.json") in fake_s3.get_calls
     for overlay_name, url in body["overlay_urls"].items():
         parsed = urlparse(url)
@@ -422,7 +423,7 @@ def test_atlas_endpoint_sigv4_presigned_urls_and_s3_summary_fallback(
         assert parsed.netloc == "test-atlas-bucket.s3.us-west-2.amazonaws.com"
         assert parsed.path == f"/runs/bengaluru-run-fallback/overlays/{overlay_name}.png"
         assert qs["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
-        assert qs["X-Amz-Expires"] == ["3600"]
+        assert qs["X-Amz-Expires"] == ["21600"]
         assert qs["X-Amz-Security-Token"] == ["sts-session-token-lambda"]
 
 
@@ -832,3 +833,117 @@ def test_sam_template_least_privilege_iam_and_dockerfile_gate() -> None:
     assert "AllowHeaders:" in template_text
     assert "Authorization" in template_text
     assert "ApiBaseUrl:" in template_text
+
+
+def test_cog_handle_ttl_and_single_retry_on_rasterio_io_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocked_aws: tuple[_FakeS3Client, _FakeDynamoResource],
+) -> None:
+    fake_s3, fake_ddb = mocked_aws
+    ulsoor_rc = BENGALURU_GRID.latlon_to_rowcol(*CALIBRATION_POINTS["ulsoor_lake"])
+    u_lat, u_lon = CALIBRATION_POINTS["ulsoor_lake"]
+
+    cog_path = _build_12_band_cog(
+        tmp_path / "master_atlas.tif",
+        overrides={
+            ulsoor_rc: {"monsoon_water": 9, "monsoon_valid": 10, "dry_water": 8, "dry_valid": 10}
+        },
+    )
+    run_id = "bengaluru-sts-retry"
+    _seed_active_run(
+        fake_ddb,
+        fake_s3,
+        table_name="test-atlas-table",
+        bucket="test-atlas-bucket",
+        run_id=run_id,
+        cog_path=cog_path,
+        hotspots=[],
+    )
+
+    clock = [1000.0]
+    monkeypatch.setattr(_query_core.time, "monotonic", lambda: clock[0])
+
+    session_count = [0]
+    real_session_cls = boto3.Session
+
+    def spy_session(*args: Any, **kwargs: Any) -> Any:
+        session_count[0] += 1
+        return real_session_cls(*args, **kwargs)
+
+    monkeypatch.setattr(_query_core.boto3, "Session", spy_session)
+
+    class _FailingThenHealthyDataset:
+        def __init__(self, inner: Any, fail_reads: bool) -> None:
+            self._inner = inner
+            self._fail_reads = fail_reads
+
+        @property
+        def closed(self) -> bool:
+            return bool(self._inner.closed)
+
+        @property
+        def height(self) -> int:
+            return int(self._inner.height)
+
+        @property
+        def width(self) -> int:
+            return int(self._inner.width)
+
+        def read(self, *args: Any, **kwargs: Any) -> Any:
+            if self._fail_reads:
+                raise RasterioIOError("Simulated expired STS credentials on /vsis3/")
+            return self._inner.read(*args, **kwargs)
+
+        def close(self) -> None:
+            self._inner.close()
+
+    opened_handles: list[_FailingThenHealthyDataset] = []
+    fail_on_open_indices = {0}
+    real_open = rasterio.open
+
+    def spy_open(uri: Any, *args: Any, **kwargs: Any) -> Any:
+        idx = len(opened_handles)
+        ds = real_open(str(cog_path) if str(uri).startswith("/vsis3/") else uri, *args, **kwargs)
+        wrapped = _FailingThenHealthyDataset(ds, fail_reads=(idx in fail_on_open_indices))
+        opened_handles.append(wrapped)
+        return wrapped
+
+    monkeypatch.setattr(_query_core.rasterio, "open", spy_open)
+
+    ev = _http_v2_event("GET", "/v1/query", {"lat": str(u_lat), "lon": str(u_lon)})
+
+    # 1. First read fails with RasterioIOError -> closes handle, refreshes boto3.Session,
+    # and retries once before succeeding.
+    resp1 = serve_api.handler(ev)
+    assert resp1["statusCode"] == 200
+    body1 = json.loads(resp1["body"])
+    assert body1["risk_class"] == "PERMANENT_WATER"
+    assert len(opened_handles) == 2
+    assert opened_handles[0].closed is True
+    assert opened_handles[1].closed is False
+    assert session_count[0] == 2
+
+    # 2. Warm read within 900s COG TTL reuses handle #1 (0 new opens).
+    clock[0] = 1015.0  # +15s (< 30s MVCC TTL and < 900s COG TTL)
+    resp2 = serve_api.handler(ev)
+    assert resp2["statusCode"] == 200
+    assert len(opened_handles) == 2
+
+    # 3. Advance past 900s COG_HANDLE_TTL_SECONDS -> closes handle #1 and opens fresh handle #2.
+    assert _query_core.COG_HANDLE_TTL_SECONDS == 900.0
+    clock[0] = 1905.0  # +905s (>= 900s COG TTL)
+    resp3 = serve_api.handler(ev)
+    assert resp3["statusCode"] == 200
+    assert len(opened_handles) == 3
+    assert opened_handles[1].closed is True
+    assert opened_handles[2].closed is False
+
+    # 4. If retry also raises RasterioIOError, handle is evicted and error propagates after 1 retry.
+    fail_on_open_indices.update({3, 4})
+    clock[0] = 2900.0
+    with pytest.raises(RasterioIOError):
+        serve_api.handler(ev)
+    assert len(opened_handles) == 5
+    assert opened_handles[3].closed is True
+    assert opened_handles[4].closed is True

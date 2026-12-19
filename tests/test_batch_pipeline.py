@@ -522,7 +522,8 @@ def test_end_to_end_lambda_handlers_contract(
         ),
     )
 
-    # 4. Reducer invocation
+    # 4. Reducer invocation (3-scene synthetic test overrides MIN_PROCESSED_SCENES=2)
+    monkeypatch.setattr(reducer, "MIN_PROCESSED_SCENES", 2)
     red_out = reducer.handler(
         {
             **plan_out,
@@ -614,5 +615,160 @@ def test_asl_state_machine_and_auth_guardrails() -> None:
         "AtlasBucketName:",
         "AtlasTableName:",
         "StateMachineArn:",
+        "PipelineFailureQueueUrl:",
     ):
         assert output_name in template_text
+
+
+def test_sam_template_well_architected_ops_and_ci() -> None:
+    root = Path(__file__).resolve().parent.parent
+    template_text = (root / "template.yaml").read_text(encoding="utf-8")
+
+    # EventBridge monthly schedule -> Step Functions with dedicated IAM role + SQS DLQ
+    assert "PipelineFailureQueue:" in template_text
+    assert "Type: AWS::SQS::Queue" in template_text
+    assert "MessageRetentionPeriod: 1209600" in template_text
+    assert "PipelineFailureQueuePolicy:" in template_text
+    assert "events.amazonaws.com" in template_text
+    assert "sqs:SendMessage" in template_text
+
+    assert "MonthlyWinterRefreshRole:" in template_text
+    assert "states:StartExecution" in template_text
+    assert "MonthlyWinterRefreshRule:" in template_text
+    assert "Type: AWS::Events::Rule" in template_text
+    assert 'ScheduleExpression: "cron(0 2 1 * ? *)"' in template_text
+    assert "State: ENABLED" in template_text
+    assert '{"city":"bengaluru"}' in template_text
+    assert "DeadLetterConfig:" in template_text
+
+    # CloudWatch operational alarms + SNS topic
+    assert "OpsAlertsTopic:" in template_text
+    assert "Type: AWS::SNS::Topic" in template_text
+    assert 'TopicName: !Sub "${AWS::StackName}-ops-alerts"' in template_text
+    assert "OpsAlertsTopicArn:" in template_text
+
+    assert "ServeApiErrorsAlarm:" in template_text
+    assert "PipelineFailedAlarm:" in template_text
+    assert "Type: AWS::CloudWatch::Alarm" in template_text
+    assert "MetricName: Errors" in template_text
+    assert "MetricName: ExecutionsFailed" in template_text
+    assert template_text.count("AlarmActions:") >= 2
+    assert template_text.count("- !Ref OpsAlertsTopic") >= 2
+
+    # Edge cost-DoS throttling on AtlasHttpApi (no ReservedConcurrentExecutions)
+    assert "DefaultRouteSettings:" in template_text
+    assert "ThrottlingBurstLimit: 25" in template_text
+    assert "ThrottlingRateLimit: 10" in template_text
+    assert '"POST /v1/explain":' in template_text
+    assert "ThrottlingBurstLimit: 5" in template_text
+    assert "ThrottlingRateLimit: 2" in template_text
+    assert "ReservedConcurrentExecutions" not in template_text
+
+    # CI workflow covers backend (ruff + pytest) and frontend (test + tsc + build)
+    ci_text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "uv sync" in ci_text
+    assert "uv run ruff check ." in ci_text
+    assert "uv run pytest -v" in ci_text
+    assert "npm ci" in ci_text
+    assert "npm run test" in ci_text
+    assert "npx tsc --noEmit" in ci_text
+    assert "npm run build" in ci_text
+
+
+def test_reducer_mvcc_quality_gate_aborts_active_swap(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert reducer.MIN_PROCESSED_SCENES == 30
+    assert reducer.MAX_FAILED_SCENE_RATIO == pytest.approx(0.25)
+
+    bucket = "test-atlas-bucket"
+    table_name = "test-atlas-table"
+    monkeypatch.setenv("ATLAS_BUCKET", bucket)
+    monkeypatch.setenv("ATLAS_TABLE", table_name)
+
+    fake_s3 = _FakeS3Client()
+    fake_ddb = _FakeDynamoResource()
+    monkeypatch.setattr(reducer, "get_s3_client", lambda: fake_s3)
+    monkeypatch.setattr(reducer, "get_dynamodb_resource", lambda: fake_ddb)
+
+    # Pre-seed an existing healthy ACTIVE snapshot that must remain untouched on failure.
+    table = fake_ddb.Table(table_name)
+    healthy_active = {
+        "PK": "CITY#bengaluru",
+        "SK": "ACTIVE",
+        "active_run_id": "bengaluru-healthy-prev",
+        "s3_prefix": "runs/bengaluru-healthy-prev",
+    }
+    table.put_item(Item=healthy_active)
+
+    def _seed_map_results(run_id: str, processed: int, failed: int) -> str:
+        rw_prefix = f"runs/{run_id}/map-results/exec-1"
+        succ_key = f"{rw_prefix}/SUCCEEDED_0.json"
+        fail_key = f"{rw_prefix}/FAILED_0.json"
+        man_key = f"{rw_prefix}/manifest.json"
+        succ_items = [
+            {
+                "Output": json.dumps(
+                    {
+                        "status": "PROCESSED",
+                        "scene_id": f"S2_{i}",
+                        "year": 2024,
+                        "season": "monsoon",
+                        "bands_opened": 4,
+                        "elapsed_ms": 100.0,
+                        "archive_bytes": 1000,
+                    }
+                )
+            }
+            for i in range(processed)
+        ]
+        fail_items = [{"Error": "Timeout"} for _ in range(failed)]
+        fake_s3.put_object(bucket, succ_key, json.dumps(succ_items))
+        fake_s3.put_object(bucket, fail_key, json.dumps(fail_items))
+        fake_s3.put_object(
+            bucket,
+            man_key,
+            json.dumps(
+                {
+                    "DestinationBucket": bucket,
+                    "ResultFiles": {
+                        "SUCCEEDED": [{"Key": succ_key}],
+                        "FAILED": [{"Key": fail_key}],
+                    },
+                }
+            ),
+        )
+        return man_key
+
+    # Case 1: processed < MIN_PROCESSED_SCENES (29 < 30)
+    run_low = "bengaluru-20261219-lowproc"
+    man_low = _seed_map_results(run_low, processed=29, failed=0)
+    with pytest.raises(RuntimeError, match="quality gate failed"):
+        reducer.handler(
+            {
+                "run_id": run_low,
+                "city": "bengaluru",
+                "total_planned": 35,
+                "map_result": {"ResultWriterDetails": {"Bucket": bucket, "Key": man_low}},
+            }
+        )
+    assert table.items[(f"RUN#{run_low}", "META")]["status"] == "FAILED_QUALITY_GATE"
+    assert table.items[("CITY#bengaluru", "ACTIVE")]["active_run_id"] == "bengaluru-healthy-prev"
+
+    # Case 2: failed / planned > MAX_FAILED_SCENE_RATIO (15 / 50 = 0.30 > 0.25)
+    run_fail_ratio = "bengaluru-20261219-highfail"
+    man_fail = _seed_map_results(run_fail_ratio, processed=35, failed=15)
+    with pytest.raises(RuntimeError, match="quality gate failed"):
+        reducer.handler(
+            {
+                "run_id": run_fail_ratio,
+                "city": "bengaluru",
+                "total_planned": 50,
+                "map_result": {"ResultWriterDetails": {"Bucket": bucket, "Key": man_fail}},
+            }
+        )
+    assert table.items[(f"RUN#{run_fail_ratio}", "META")]["status"] == "FAILED_QUALITY_GATE"
+    assert table.items[("CITY#bengaluru", "ACTIVE")]["active_run_id"] == "bengaluru-healthy-prev"
+
+    # Boundary pass check: processed=30, failed=10, planned=40 (ratio=0.25)
+    passed, ratio = reducer._passes_publish_quality_gate(30, 10, 40)
+    assert passed is True
+    assert ratio == pytest.approx(0.25)

@@ -210,6 +210,105 @@ Resources:
       Tracing:
         Enabled: true
 
+  PipelineFailureQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  PipelineFailureQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref PipelineFailureQueue
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowEventBridgeDeadLetterSendMessage
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt PipelineFailureQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !GetAtt MonthlyWinterRefreshRule.Arn
+
+  MonthlyWinterRefreshRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StartWaterAtlasStateMachine
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - states:StartExecution
+                Resource: !Ref WaterAtlasStateMachine
+
+  MonthlyWinterRefreshRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Monthly winter water-atlas refresh for Bengaluru on the 1st of each month at 02:00 UTC
+      ScheduleExpression: "cron(0 2 1 * ? *)"
+      State: ENABLED
+      Targets:
+        - Id: WaterAtlasMonthlyRefresh
+          Arn: !Ref WaterAtlasStateMachine
+          RoleArn: !GetAtt MonthlyWinterRefreshRole.Arn
+          Input: '{"city":"bengaluru"}'
+          DeadLetterConfig:
+            Arn: !GetAtt PipelineFailureQueue.Arn
+
+  OpsAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-ops-alerts"
+
+  ServeApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Alert when ServeApiFunction records 5 or more Lambda errors in 5 minutes
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ServeApiFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsAlertsTopic
+
+  PipelineFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Alert when WaterAtlasStateMachine records 1 or more failed executions in 5 minutes
+      Namespace: AWS/States
+      MetricName: ExecutionsFailed
+      Dimensions:
+        - Name: StateMachineArn
+          Value: !Ref WaterAtlasStateMachine
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref OpsAlertsTopic
+
   AtlasHttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -223,6 +322,13 @@ Resources:
         AllowHeaders:
           - Content-Type
           - Authorization
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 25
+        ThrottlingRateLimit: 10
+      RouteSettings:
+        "POST /v1/explain":
+          ThrottlingBurstLimit: 5
+          ThrottlingRateLimit: 2
 
   ExplainFunction:
     Type: AWS::Serverless::Function
@@ -347,3 +453,9 @@ Outputs:
   ApiBaseUrl:
     Description: Base URL for the Water Atlas HTTP API v2 Serve Plane
     Value: !Sub "https://${AtlasHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  PipelineFailureQueueUrl:
+    Description: SQS Dead-Letter Queue URL for failed scheduled pipeline trigger invocations
+    Value: !Ref PipelineFailureQueue
+  OpsAlertsTopicArn:
+    Description: SNS Topic ARN for CloudWatch operational alarms (Serve API and Batch Pipeline)
+    Value: !Ref OpsAlertsTopic

@@ -474,8 +474,9 @@ def test_explain_en_and_hi_bedrock_polly_and_s3_memoization_cache(
         "LanguageCode": "en-IN",
     }
 
-    en_json_key = f"runs/{run_id}/briefs/{b_r}_{b_c}_en.json"
-    en_mp3_key = f"runs/{run_id}/briefs/{b_r}_{b_c}_en.mp3"
+    blk_r, blk_c = b_r // 3, b_c // 3
+    en_json_key = f"runs/{run_id}/briefs/b{blk_r}_{blk_c}_en.json"
+    en_mp3_key = f"runs/{run_id}/briefs/b{blk_r}_{blk_c}_en.mp3"
     assert ("test-atlas-bucket", en_json_key) in fake_s3.objects
     assert ("test-atlas-bucket", en_mp3_key) in fake_s3.objects
     assert fake_s3.object_meta[("test-atlas-bucket", en_mp3_key)] == {
@@ -522,8 +523,79 @@ def test_explain_en_and_hi_bedrock_polly_and_s3_memoization_cache(
     assert fake_polly.calls[1]["LanguageCode"] == "hi-IN"
     assert fake_polly.calls[1]["VoiceId"] == "Kajal"
     assert fake_polly.calls[1]["Engine"] == "neural"
-    assert ("test-atlas-bucket", f"runs/{run_id}/briefs/{b_r}_{b_c}_hi.json") in fake_s3.objects
-    assert ("test-atlas-bucket", f"runs/{run_id}/briefs/{b_r}_{b_c}_hi.mp3") in fake_s3.objects
+    assert (
+        "test-atlas-bucket",
+        f"runs/{run_id}/briefs/b{blk_r}_{blk_c}_hi.json",
+    ) in fake_s3.objects
+    assert (
+        "test-atlas-bucket",
+        f"runs/{run_id}/briefs/b{blk_r}_{blk_c}_hi.mp3",
+    ) in fake_s3.objects
+
+
+def test_explain_60m_block_memoization_shares_cache_across_adjacent_pixels(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cog_path, (b_r, b_c) = _build_test_cog(tmp_path / "master_atlas.tif")
+    assert (b_r, b_c) == (688, 488)
+    run_id = "bengaluru-20261219-block60m"
+    fake_s3 = _FakeS3Client(region="us-west-2", missing_as_403=True)
+    fake_ddb = _FakeDynamoResource()
+    _seed_run(fake_ddb, fake_s3, run_id=run_id)
+
+    en_json = json.dumps(
+        {
+            "headline": "Shared 60m Block Brief Near Hotspot-09",
+            "summary": "Monsoon water frequency is 25.0% across 7/28 passes.",
+            "key_drivers": ["Monsoon 25.0% vs Dry 0.0%", "60m neighborhood 25.0%"],
+            "recommendation": "Inspect stormwater drain capacity before monsoon.",
+            "spoken_script": (
+                "Monsoon water reached twenty five percent across twenty eight passes."
+            ),
+        }
+    )
+    fake_bedrock = _FakeBedrockClient({"en": en_json})
+    fake_polly = _FakePollyClient()
+
+    monkeypatch.setattr(explain_api, "get_s3_client", lambda: fake_s3)
+    monkeypatch.setattr(explain_api, "get_dynamodb_resource", lambda: fake_ddb)
+    monkeypatch.setattr(explain_api, "get_bedrock_client", lambda: fake_bedrock)
+    monkeypatch.setattr(explain_api, "get_polly_client", lambda: fake_polly)
+
+    real_open = rasterio.open
+    monkeypatch.setattr(
+        _query_core.rasterio,
+        "open",
+        lambda uri, *a, **kw: real_open(
+            str(cog_path) if str(uri).startswith("/vsis3/") else uri, *a, **kw
+        ),
+    )
+
+    lat1, lon1 = BENGALURU_GRID.rowcol_to_latlon(688, 488)
+    r1 = explain_api.handler(
+        _http_v2_post("/v1/explain", {"lat": lat1, "lon": lon1, "lang": "en"})
+    )
+    assert r1["statusCode"] == 200
+    b1 = json.loads(r1["body"])
+    assert b1["pixel_row"] == 688
+    assert b1["pixel_col"] == 488
+    assert b1["telemetry"]["cache_hit"] is False
+    assert ("test-atlas-bucket", f"runs/{run_id}/briefs/b229_162_en.json") in fake_s3.objects
+    assert ("test-atlas-bucket", f"runs/{run_id}/briefs/b229_162_en.mp3") in fake_s3.objects
+
+    # Adjacent 20m pixel (689, 487) lies in the same 3x3 block (229, 162) -> cache HIT
+    lat2, lon2 = BENGALURU_GRID.rowcol_to_latlon(689, 487)
+    r2 = explain_api.handler(
+        _http_v2_post("/v1/explain", {"lat": lat2, "lon": lon2, "lang": "en"})
+    )
+    assert r2["statusCode"] == 200
+    b2 = json.loads(r2["body"])
+    assert b2["pixel_row"] == 689
+    assert b2["pixel_col"] == 487
+    assert b2["telemetry"]["cache_hit"] is True
+    assert len(fake_bedrock.calls) == 1
+    assert len(fake_polly.calls) == 1
 
 
 def test_explain_include_audio_false_and_malformed_bedrock_json(

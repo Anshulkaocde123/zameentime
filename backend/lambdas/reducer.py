@@ -31,6 +31,8 @@ from backend.lambdas._aws import (
 )
 
 HYDROLOGICAL_YEARS: tuple[int, ...] = (2023, 2024, 2025, 2026)
+MIN_PROCESSED_SCENES: int = 30
+MAX_FAILED_SCENE_RATIO: float = 0.25
 _EIGHT_CONNECTED = np.ones((3, 3), dtype=bool)
 
 OVERLAY_NAMES: tuple[str, ...] = (
@@ -631,6 +633,20 @@ def _verify_s3_objects_exist(s3: Any, bucket: str, keys: Iterable[str]) -> None:
         s3.head_object(Bucket=bucket, Key=key)
 
 
+def _passes_publish_quality_gate(
+    processed: int,
+    failed: int,
+    planned: int,
+) -> tuple[bool, float]:
+    """Verify minimum processed scenes and failure-ratio threshold before MVCC publish."""
+    failed_ratio = failed / max(planned, 1)
+    passed = (
+        processed >= MIN_PROCESSED_SCENES
+        and failed_ratio <= MAX_FAILED_SCENE_RATIO
+    )
+    return passed, failed_ratio
+
+
 def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """Monoid Reducer & MVCC Publisher Lambda."""
     run_id = str(event["run_id"]).strip()
@@ -651,6 +667,44 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     total_worker_ms = sum(float(w.get("elapsed_ms", 0.0)) for w in worker_outputs)
     mean_worker_ms = total_worker_ms / len(worker_outputs) if worker_outputs else 0.0
     archive_bytes_total = sum(int(w.get("archive_bytes", 0)) for w in worker_outputs)
+
+    gate_ok, failed_ratio = _passes_publish_quality_gate(
+        processed_count, failed_count, planned_count
+    )
+    if not gate_ok:
+        failed_at = utc_now_iso()
+        reason = (
+            f"MVCC publish quality gate failed for {run_id}: "
+            f"processed={processed_count} (min={MIN_PROCESSED_SCENES}), "
+            f"failed={failed_count}/{max(planned_count, 1)} "
+            f"(ratio={failed_ratio:.3f}, max={MAX_FAILED_SCENE_RATIO:.2f})"
+        )
+        table = get_dynamodb_resource().Table(table_name)
+        table.put_item(
+            Item=to_dynamodb_safe(
+                {
+                    "PK": f"RUN#{run_id}",
+                    "SK": "META",
+                    "run_id": run_id,
+                    "city": city,
+                    "status": "FAILED_QUALITY_GATE",
+                    "completed_at": failed_at,
+                    "planned": planned_count,
+                    "processed": processed_count,
+                    "skipped_cloudy": skipped_cloudy_count,
+                    "failed": failed_count,
+                    "failed_ratio": round(failed_ratio, 4),
+                    "min_processed_scenes": MIN_PROCESSED_SCENES,
+                    "max_failed_scene_ratio": MAX_FAILED_SCENE_RATIO,
+                    "bands_saved_by_scl_pushdown": bands_saved,
+                    "total_worker_seconds": round(total_worker_ms / 1000.0, 3),
+                    "mean_worker_ms": round(mean_worker_ms, 2),
+                    "archive_gb_scanned": round(archive_bytes_total / 1e9, 4),
+                    "error": reason,
+                }
+            )
+        )
+        raise RuntimeError(reason)
 
     # 1. Monoid reduction across all persisted .npz masks.
     bands = reduce_mask_arrays(_iter_s3_masks(s3, bucket, run_id), BENGALURU_GRID)

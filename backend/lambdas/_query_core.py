@@ -15,6 +15,7 @@ import numpy as np
 import rasterio
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from rasterio.errors import RasterioIOError
 from rasterio.session import AWSSession
 from rasterio.warp import transform_bounds
 from rasterio.windows import Window
@@ -35,6 +36,7 @@ OVERLAY_NAMES: tuple[str, ...] = (
 )
 
 MVCC_TTL_SECONDS: float = 30.0
+COG_HANDLE_TTL_SECONDS: float = 900.0
 PRESIGNED_URL_TTL_SECONDS: int = 3600
 _EARTH_RADIUS_KM: float = 6371.0
 
@@ -58,6 +60,7 @@ _CACHE_LOCK = threading.Lock()
 _ACTIVE_CACHE: dict[str, _CacheEntry] = {}
 _HOTSPOTS_CACHE: dict[tuple[str, str], _CacheEntry] = {}
 _DATASET_CACHE: dict[tuple[str, str], Any] = {}
+_COG_OPENED_AT: dict[tuple[str, str], float] = {}
 
 
 def get_region() -> str:
@@ -92,6 +95,7 @@ def clear_caches() -> None:
     with _CACHE_LOCK:
         _ACTIVE_CACHE.clear()
         _HOTSPOTS_CACHE.clear()
+        _COG_OPENED_AT.clear()
         for ds in _DATASET_CACHE.values():
             try:
                 if not ds.closed:
@@ -294,16 +298,20 @@ def gdal_s3_env() -> rasterio.Env:
 
 
 def get_or_open_cog(bucket: str, master_cog_key: str) -> Any:
-    """Return cached open rasterio dataset handle, switching automatically on key change."""
+    """Return cached open rasterio dataset handle, refreshing after TTL or key change."""
     cache_key = (bucket, master_cog_key)
+    now = time.monotonic()
     with _CACHE_LOCK:
         ds = _DATASET_CACHE.get(cache_key)
-        if ds is not None and not ds.closed:
+        opened_at = _COG_OPENED_AT.get(cache_key)
+        expired = opened_at is None or (now - opened_at) >= COG_HANDLE_TTL_SECONDS
+        if ds is not None and not ds.closed and not expired:
             return ds
 
-        # Close stale dataset handles from previous active runs before opening the new snapshot.
+        # Close stale or expired dataset handles before opening a fresh snapshot handle.
         for old_key, old_ds in list(_DATASET_CACHE.items()):
             _DATASET_CACHE.pop(old_key, None)
+            _COG_OPENED_AT.pop(old_key, None)
             try:
                 if not old_ds.closed:
                     old_ds.close()
@@ -315,10 +323,17 @@ def get_or_open_cog(bucket: str, master_cog_key: str) -> Any:
 
     with _CACHE_LOCK:
         existing = _DATASET_CACHE.get(cache_key)
-        if existing is not None and not existing.closed:
+        existing_at = _COG_OPENED_AT.get(cache_key)
+        if (
+            existing is not None
+            and not existing.closed
+            and existing_at is not None
+            and (time.monotonic() - existing_at) < COG_HANDLE_TTL_SECONDS
+        ):
             new_ds.close()
             return existing
         _DATASET_CACHE[cache_key] = new_ds
+        _COG_OPENED_AT[cache_key] = time.monotonic()
         return new_ds
 
 
@@ -326,12 +341,30 @@ def evict_cog(bucket: str, master_cog_key: str) -> None:
     cache_key = (bucket, master_cog_key)
     with _CACHE_LOCK:
         ds = _DATASET_CACHE.pop(cache_key, None)
+        _COG_OPENED_AT.pop(cache_key, None)
     if ds is not None:
         try:
             if not ds.closed:
                 ds.close()
         except Exception:
             pass
+
+
+def _read_cog_windows(
+    bucket: str,
+    master_cog_key: str,
+    row: int,
+    col: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    with gdal_s3_env():
+        src = get_or_open_cog(bucket, master_cog_key)
+        pixel_vals = src.read(window=Window(col, row, 1, 1))[:, 0, 0]
+        r0 = max(0, row - 1)
+        c0 = max(0, col - 1)
+        r1 = min(src.height, row + 2)
+        c1 = min(src.width, col + 2)
+        neigh_vals = src.read([1, 2], window=Window(c0, r0, c1 - c0, r1 - r0))
+        return pixel_vals, neigh_vals
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -538,14 +571,14 @@ def query_pixel_telemetry(
 
     t_cog = time.perf_counter()
     try:
-        with gdal_s3_env():
-            src = get_or_open_cog(bucket, master_cog_key)
-            pixel_vals = src.read(window=Window(col, row, 1, 1))[:, 0, 0]
-            r0 = max(0, row - 1)
-            c0 = max(0, col - 1)
-            r1 = min(src.height, row + 2)
-            c1 = min(src.width, col + 2)
-            neigh_vals = src.read([1, 2], window=Window(c0, r0, c1 - c0, r1 - r0))
+        pixel_vals, neigh_vals = _read_cog_windows(bucket, master_cog_key, row, col)
+    except RasterioIOError:
+        evict_cog(bucket, master_cog_key)
+        try:
+            pixel_vals, neigh_vals = _read_cog_windows(bucket, master_cog_key, row, col)
+        except Exception:
+            evict_cog(bucket, master_cog_key)
+            raise
     except Exception:
         evict_cog(bucket, master_cog_key)
         raise

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
+  Coins,
   Cpu,
   Database,
   Loader2,
@@ -33,6 +34,29 @@ const ARCHITECTURE_STEPS = [
 ];
 
 const YEAR_KEYS = ["2023", "2024", "2025", "2026"] as const;
+
+const FINOPS_ECONOMICS = [
+  {
+    metric: "~$0.08 / City Refresh",
+    detail: "43.7 GB scanned in 27.1s @ 50x concurrency",
+    accentClass: "text-emerald-300",
+  },
+  {
+    metric: "~$0.002 / 1K Pin Reads",
+    detail: "O(1) /vsis3/ 256×256 COG byte-range",
+    accentClass: "text-cyan-300",
+  },
+  {
+    metric: "54% I/O Eliminated",
+    detail: "45 spectral bands skipped via SCL pushdown",
+    accentClass: "text-amber-300",
+  },
+  {
+    metric: "$0 Repeat AI/Voice",
+    detail: "S3 per-run_id memoization -> ~60ms cache hit",
+    accentClass: "text-emerald-300",
+  },
+] as const;
 
 export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
   const [runsData, setRunsData] = useState<RunsResponse | null>(null);
@@ -223,6 +247,37 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   </div>
                 </div>
               </div>
+
+              {/* FinOps & Well-Architected Unit Economics Strip */}
+              <section
+                aria-label="FinOps and Well-Architected Unit Economics"
+                className="rounded-xl border border-emerald-500/25 bg-emerald-950/15 p-3.5"
+              >
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                    <Coins className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>FinOps &amp; Well-Architected Unit Economics</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    us-west-2 · EventBridge + SQS DLQ + CW Alarms
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {FINOPS_ECONOMICS.map((item) => (
+                    <div
+                      key={item.metric}
+                      className="rounded-lg border border-slate-800/90 bg-slate-950/75 px-3 py-2"
+                    >
+                      <div className={`font-mono text-xs font-bold ${item.accentClass}`}>
+                        {item.metric}
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] leading-snug text-slate-400">
+                        {item.detail}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
 
               {/* Architectural Flow Pills */}
               <div className="rounded-xl border border-slate-800/90 bg-slate-900/50 p-3.5">

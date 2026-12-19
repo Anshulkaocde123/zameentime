@@ -2,8 +2,13 @@ import type {
   CalibrationPointInput,
   CalibrationPreset,
   ConfidenceTier,
+  ExplainResponse,
+  PersonaMode,
+  QueryResponse,
   RiskClass,
   SceneMetadata,
+  ViewMode,
+  WinterDecisionVerdict,
 } from "../types/atlas";
 
 export const DEFAULT_CALIBRATION_PRESETS: CalibrationPreset[] = [
@@ -216,4 +221,253 @@ export function formatCalibrationName(key: string): string {
     .split("_")
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
+}
+
+export type WinterVerdictInput = Pick<
+  QueryResponse,
+  | "risk_class"
+  | "monsoon_freq"
+  | "dry_freq"
+  | "seasonal_delta"
+  | "monsoon_water_count"
+  | "monsoon_valid_count"
+>;
+
+export function getWinterDecisionVerdict(
+  input: WinterVerdictInput,
+  persona: PersonaMode,
+): WinterDecisionVerdict {
+  const dryPct = formatPercent(input.dry_freq);
+  const monsoonPct = formatPercent(input.monsoon_freq);
+  const signedDelta = formatSignedDeltaPercent(input.seasonal_delta);
+  const water = Math.max(0, Math.round(input.monsoon_water_count));
+  const valid = Math.max(0, Math.round(input.monsoon_valid_count));
+
+  switch (input.risk_class) {
+    case "HIGH_SEASONAL_EXPANSION":
+      return {
+        riskClass: "HIGH_SEASONAL_EXPANSION",
+        tone: "red",
+        badgeLabel: "WINTER BLINDSPOT — HIGH FLOOD SURGE",
+        headlineCopy:
+          persona === "homebuyer"
+            ? `Looks dry in December (${dryPct}), but Sentinel-2 detected standing water in ${water}/${valid} monsoon passes (${signedDelta} surge). Inspect basement drainage, plinth height, and sump pumps before signing.`
+            : `Priority winter desilting window: high seasonal surge (${signedDelta}). Clear nearby stormwater inlets and encroachments before pre-monsoon showers.`,
+        cardClass:
+          "border-rose-500/50 bg-rose-500/12 shadow-[0_0_20px_rgba(244,63,94,0.12)]",
+        badgeClass: "border-rose-400/55 bg-rose-500/20 text-rose-200",
+        dotClass: "bg-rose-400",
+      };
+
+    case "PERMANENT_WATER":
+      return {
+        riskClass: "PERMANENT_WATER",
+        tone: "blue-amber",
+        badgeLabel: "PERMANENT WATER BODY / BUFFER ZONE",
+        headlineCopy:
+          persona === "homebuyer"
+            ? `Active water body across dry (${dryPct}) and monsoon (${monsoonPct}) seasons. Verify NGT / BBMP lake buffer-zone clearance before any property transaction.`
+            : `Persistent surface water confirmed across ${valid} passes. Monitor shoreline hyacinth and inlet siltation during dry winter months.`,
+        cardClass:
+          "border-amber-400/45 bg-gradient-to-br from-blue-500/12 via-slate-900/75 to-amber-500/10",
+        badgeClass:
+          "border-blue-400/55 bg-gradient-to-r from-blue-500/25 to-amber-500/20 text-amber-100",
+        dotClass: "bg-blue-400",
+      };
+
+    case "MODERATE_SEASONAL_WATER":
+      return {
+        riskClass: "MODERATE_SEASONAL_WATER",
+        tone: "amber",
+        badgeLabel: "MODERATE MONSOON ACCUMULATION",
+        headlineCopy:
+          persona === "homebuyer"
+            ? `Dry in winter (${dryPct}), with intermittent monsoon water (${monsoonPct}). Check street-level slope and storm drain connectivity.`
+            : `Secondary winter inspection site (${signedDelta} seasonal jump). Schedule preventive drain desilting.`,
+        cardClass: "border-amber-500/45 bg-amber-500/10",
+        badgeClass: "border-amber-400/50 bg-amber-500/20 text-amber-200",
+        dotClass: "bg-amber-400",
+      };
+
+    case "LOW_SIGNAL_DRY":
+      return {
+        riskClass: "LOW_SIGNAL_DRY",
+        tone: "green",
+        badgeLabel: "CLEAR — CONSISTENTLY DRY",
+        headlineCopy:
+          persona === "homebuyer"
+            ? `Consistently dry across 4 years of Sentinel-2 passes (${monsoonPct} monsoon, ${dryPct} dry). Low surface water-logging signal.`
+            : `Stable dry urban ground. No priority surface-water intervention indicated.`,
+        cardClass: "border-emerald-500/45 bg-emerald-500/10",
+        badgeClass: "border-emerald-400/50 bg-emerald-500/20 text-emerald-200",
+        dotClass: "bg-emerald-400",
+      };
+
+    case "INSUFFICIENT_DATA":
+    default:
+      return {
+        riskClass: "INSUFFICIENT_DATA",
+        tone: "slate",
+        badgeLabel: "LOW SATELLITE VISIBILITY",
+        headlineCopy: `Too few cloud-free passes (${valid}) at this exact 20m cell. Inspect the surrounding 60m neighborhood or check on-site.`,
+        cardClass: "border-slate-600/55 bg-slate-800/45",
+        badgeClass: "border-slate-500/50 bg-slate-700/60 text-slate-200",
+        dotClass: "bg-slate-400",
+      };
+  }
+}
+
+export function buildPlotPermalink(
+  lat: number,
+  lon: number,
+  mode: ViewMode,
+  origin?: string,
+  pathname?: string,
+): string {
+  const baseOrigin =
+    origin ?? (typeof window !== "undefined" ? window.location.origin : "");
+  const basePath =
+    pathname ?? (typeof window !== "undefined" ? window.location.pathname : "/");
+  const qs = new URLSearchParams({
+    lat: lat.toFixed(6),
+    lon: lon.toFixed(6),
+    mode,
+  });
+  return `${baseOrigin}${basePath}?${qs.toString()}`;
+}
+
+export interface ParsedInitialUrlState {
+  lat: number | null;
+  lon: number | null;
+  mode: ViewMode;
+}
+
+export function parseInitialUrlState(search: string): ParsedInitialUrlState {
+  const params = new URLSearchParams(search);
+  const rawMode = params.get("mode");
+  const mode: ViewMode = rawMode === "swipe" ? "swipe" : "heatmap";
+
+  const rawLat = params.get("lat")?.trim() ?? "";
+  const rawLon = params.get("lon")?.trim() ?? "";
+  if (!rawLat || !rawLon) {
+    return { lat: null, lon: null, mode };
+  }
+
+  const lat = Number(rawLat);
+  const lon = Number(rawLon);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 ||
+    lat > 90 ||
+    lon < -180 ||
+    lon > 180
+  ) {
+    return { lat: null, lon: null, mode };
+  }
+
+  return { lat, lon, mode };
+}
+
+export interface BuildWinterBriefParams {
+  queryResult: QueryResponse;
+  persona: PersonaMode;
+  verdict: WinterDecisionVerdict;
+  brief?: ExplainResponse | null;
+  permalink?: string;
+  generatedAtIso?: string;
+}
+
+export function buildWinterBriefText({
+  queryResult,
+  persona,
+  verdict,
+  brief,
+  permalink,
+  generatedAtIso,
+}: BuildWinterBriefParams): string {
+  const timestamp = generatedAtIso ?? new Date().toISOString();
+  const personaLabel =
+    persona === "homebuyer" ? "Homebuyer / Tenant" : "Civic Planner";
+  const years = ["2023", "2024", "2025", "2026"] as const;
+
+  const lines: string[] = [
+    "ZAMEENTIME: WATER ATLAS — WINTER INSPECTION MEMO",
+    "================================================================",
+    `Generated At (UTC) : ${timestamp}`,
+    `Audience Persona   : ${personaLabel}`,
+    `Queried WGS84      : ${queryResult.lat.toFixed(6)}, ${queryResult.lon.toFixed(6)}`,
+    `Snapped 20m Cell   : ${queryResult.pixel_lat.toFixed(6)}, ${queryResult.pixel_lon.toFixed(6)} (Row ${queryResult.telemetry.pixel_row}, Col ${queryResult.telemetry.pixel_col} · EPSG:32643)`,
+    "",
+    "1. WINTER DECISION VERDICT",
+    "----------------------------------------------------------------",
+    `Verdict            : ${verdict.badgeLabel}`,
+    `Risk Class         : ${queryResult.risk_class}`,
+    `Confidence Tier    : ${queryResult.confidence_tier}`,
+    `Assessment         : ${verdict.headlineCopy}`,
+    "",
+    "2. 4-YEAR SENTINEL-2 PASS COUNTS & 95% WILSON CONFIDENCE INTERVALS",
+    "----------------------------------------------------------------",
+    `Monsoon Presence   : ${formatPercent(queryResult.monsoon_freq)} (${queryResult.monsoon_water_count}/${queryResult.monsoon_valid_count} passes) | 95% Wilson CI: ${formatWilsonRange(queryResult.monsoon_wilson_ci)}`,
+    `Dry-Season Base    : ${formatPercent(queryResult.dry_freq)} (${queryResult.dry_water_count}/${queryResult.dry_valid_count} passes) | 95% Wilson CI: ${formatWilsonRange(queryResult.dry_wilson_ci)}`,
+    `Seasonal Surge     : ${formatSignedDeltaPercent(queryResult.seasonal_delta)} (Monsoon - Dry)`,
+    `60m Neighborhood   : ${formatPercent(queryResult.neighborhood_60m_mean_monsoon_freq)} (3x3 window mean)`,
+    "",
+    "3. 2023-2026 YEARLY MONSOON BREAKDOWN",
+    "----------------------------------------------------------------",
+  ];
+
+  for (const yr of years) {
+    const pt = queryResult.yearly_monsoon[yr] ?? { water: 0, valid: 0, freq: 0 };
+    const freqLabel = pt.valid > 0 ? formatPercent(pt.freq) : "N/A";
+    lines.push(`  - ${yr}: ${freqLabel} (${pt.water}/${pt.valid} passes)`);
+  }
+
+  lines.push("");
+  lines.push("4. NEAREST DISCOVERED SEASONAL HOTSPOT");
+  lines.push("----------------------------------------------------------------");
+  if (queryResult.nearest_hotspot) {
+    const hs = queryResult.nearest_hotspot;
+    lines.push(
+      `${hs.id} · ${hs.distance_km.toFixed(2)} km away · ${hs.area_hectares.toFixed(2)} ha · ${formatSignedDeltaPercent(hs.mean_seasonal_delta)} mean surge (Centroid ${hs.centroid_lat.toFixed(5)}, ${hs.centroid_lon.toFixed(5)})`,
+    );
+  } else {
+    lines.push("None reported for this query.");
+  }
+
+  lines.push("");
+  lines.push("5. AI HYDROLOGIST SUMMARY");
+  lines.push("----------------------------------------------------------------");
+  if (brief) {
+    lines.push(`Language           : ${brief.lang.toUpperCase()} (${brief.voice.id} / ${brief.telemetry.model_id})`);
+    lines.push(`Headline           : ${brief.brief.headline}`);
+    lines.push(`Summary            : ${brief.brief.summary}`);
+    if (brief.brief.key_drivers.length > 0) {
+      lines.push("Key Drivers        :");
+      for (const driver of brief.brief.key_drivers) {
+        lines.push(`  * ${driver}`);
+      }
+    }
+    lines.push(`Recommendation     : ${brief.brief.recommendation}`);
+  } else {
+    lines.push(
+      'Not generated in this session (click "Generate Brief & Audio" in the inspector to synthesize).',
+    );
+  }
+
+  lines.push("");
+  lines.push("6. MVCC & DATA PROVENANCE");
+  lines.push("----------------------------------------------------------------");
+  lines.push(`Active Run ID      : ${queryResult.telemetry.active_run_id}`);
+  lines.push(
+    "Satellite Archive  : Sentinel-2 Collection 1 L2A (sentinel-2-c1-l2a) via Earth Search v1",
+  );
+  lines.push(
+    `Serve Telemetry    : COG /vsis3/ ${queryResult.telemetry.cog_read_ms.toFixed(2)} ms · Total ${queryResult.telemetry.total_ms.toFixed(2)} ms · MVCC Cache ${queryResult.telemetry.mvcc_cache_hit ? "HIT" : "MISS"}`,
+  );
+  if (permalink) {
+    lines.push(`Permalink          : ${permalink}`);
+  }
+
+  return `${lines.join("\n")}\n`;
 }

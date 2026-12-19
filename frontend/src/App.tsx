@@ -8,6 +8,7 @@ import {
 } from "./api/client";
 import { AtlasMap, type FlyTarget } from "./components/AtlasMap";
 import { LeftSidebar } from "./components/LeftSidebar";
+import { LocalitySearch } from "./components/LocalitySearch";
 import { PinInspector } from "./components/PinInspector";
 import { SystemXRayModal } from "./components/SystemXRayModal";
 import type {
@@ -21,15 +22,30 @@ import type {
 import {
   DEFAULT_CALIBRATION_PRESETS,
   buildCalibrationPresets,
+  buildPlotPermalink,
+  parseInitialUrlState,
 } from "./utils/format";
 
 const BELLANDUR_DEFAULT = DEFAULT_CALIBRATION_PRESETS[1]; // 12.9369, 77.6685
 
 export function App() {
+  const initialUrl = useMemo(
+    () =>
+      parseInitialUrlState(
+        typeof window !== "undefined" ? window.location.search : "",
+      ),
+    [],
+  );
+  const hasInitialCoords = initialUrl.lat !== null && initialUrl.lon !== null;
+  const initialLat = hasInitialCoords ? initialUrl.lat! : BELLANDUR_DEFAULT.lat;
+  const initialLon = hasInitialCoords ? initialUrl.lon! : BELLANDUR_DEFAULT.lon;
+
   const [atlas, setAtlas] = useState<AtlasResponse | null>(null);
   const [atlasError, setAtlasError] = useState<string | null>(null);
 
-  const [viewMode, setViewMode] = useState<ViewMode>("heatmap");
+  const [viewMode, setViewMode] = useState<ViewMode>(initialUrl.mode);
+  const viewModeRef = useRef<ViewMode>(initialUrl.mode);
+  viewModeRef.current = viewMode;
   const [layerVisibility, setLayerVisibility] = useState<
     Record<OverlayLayerKey, boolean>
   >({
@@ -46,19 +62,32 @@ export function App() {
   const [queryResult, setQueryResult] = useState<QueryResponse | null>(null);
   const [queryLoading, setQueryLoading] = useState<boolean>(false);
   const [pinCoords, setPinCoords] = useState<{ lat: number; lon: number } | null>({
-    lat: BELLANDUR_DEFAULT.lat,
-    lon: BELLANDUR_DEFAULT.lon,
+    lat: initialLat,
+    lon: initialLon,
   });
   const [selectedPresetKey, setSelectedPresetKey] = useState<string | null>(
-    BELLANDUR_DEFAULT.key,
+    hasInitialCoords ? null : BELLANDUR_DEFAULT.key,
   );
   const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>(null);
-  const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(null);
+  const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(() =>
+    hasInitialCoords
+      ? { lat: initialLat, lon: initialLon, zoom: 13.8, nonce: 1 }
+      : null,
+  );
 
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
 
   const queryAbortRef = useRef<AbortController | null>(null);
   const lastValidPinRef = useRef<{ lat: number; lon: number } | null>(null);
+
+  const syncUrlPermalink = useCallback(
+    (lat: number, lon: number, mode: ViewMode) => {
+      if (typeof window === "undefined" || !window.history?.replaceState) return;
+      const nextUrl = buildPlotPermalink(lat, lon, mode);
+      window.history.replaceState(null, "", nextUrl);
+    },
+    [],
+  );
 
   const showToast = useCallback((message: string) => {
     setToast({ id: Date.now(), message });
@@ -73,7 +102,7 @@ export function App() {
   }, [toast]);
 
   const runPixelQuery = useCallback(
-    async (lat: number, lon: number) => {
+    async (lat: number, lon: number, syncUrl = false) => {
       queryAbortRef.current?.abort();
       const controller = new AbortController();
       queryAbortRef.current = controller;
@@ -90,6 +119,9 @@ export function App() {
         setPinCoords(snapped);
         setQueryResult(res);
         setQueryLoading(false);
+        if (syncUrl) {
+          syncUrlPermalink(res.lat, res.lon, viewModeRef.current);
+        }
       } catch (err: unknown) {
         if (controller.signal.aborted) return;
         setQueryLoading(false);
@@ -115,10 +147,10 @@ export function App() {
         );
       }
     },
-    [showToast],
+    [showToast, syncUrlPermalink],
   );
 
-  // Initial load: fetch Atlas metadata + auto-query Bellandur Lake.
+  // Initial load: fetch Atlas metadata + query URL permalink pin (or Bellandur default).
   useEffect(() => {
     const controller = new AbortController();
     fetchAtlas("bengaluru", controller.signal)
@@ -133,13 +165,13 @@ export function App() {
         );
       });
 
-    void runPixelQuery(BELLANDUR_DEFAULT.lat, BELLANDUR_DEFAULT.lon);
+    void runPixelQuery(initialLat, initialLon, hasInitialCoords);
 
     return () => {
       controller.abort();
       queryAbortRef.current?.abort();
     };
-  }, [runPixelQuery]);
+  }, [hasInitialCoords, initialLat, initialLon, runPixelQuery]);
 
   const calibrationPresets = useMemo(
     () => buildCalibrationPresets(atlas?.calibration_points),
@@ -150,12 +182,23 @@ export function App() {
     setLayerVisibility((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
+  const handleChangeViewMode = useCallback(
+    (nextMode: ViewMode) => {
+      setViewMode(nextMode);
+      const activePin = lastValidPinRef.current ?? pinCoords;
+      if (activePin) {
+        syncUrlPermalink(activePin.lat, activePin.lon, nextMode);
+      }
+    },
+    [pinCoords, syncUrlPermalink],
+  );
+
   const handleMapClick = useCallback(
     (lat: number, lon: number) => {
       setSelectedPresetKey(null);
       setSelectedHotspotId(null);
       setRightInspectorOpen(true);
-      void runPixelQuery(lat, lon);
+      void runPixelQuery(lat, lon, true);
     },
     [runPixelQuery],
   );
@@ -171,7 +214,7 @@ export function App() {
         zoom: 13.8,
         nonce: Date.now(),
       });
-      void runPixelQuery(preset.lat, preset.lon);
+      void runPixelQuery(preset.lat, preset.lon, true);
     },
     [runPixelQuery],
   );
@@ -187,7 +230,23 @@ export function App() {
         zoom: 14.2,
         nonce: Date.now(),
       });
-      void runPixelQuery(lat, lon);
+      void runPixelQuery(lat, lon, true);
+    },
+    [runPixelQuery],
+  );
+
+  const handleSearchSelect = useCallback(
+    (lat: number, lon: number) => {
+      setSelectedPresetKey(null);
+      setSelectedHotspotId(null);
+      setRightInspectorOpen(true);
+      setFlyTarget({
+        lat,
+        lon,
+        zoom: 14.0,
+        nonce: Date.now(),
+      });
+      void runPixelQuery(lat, lon, true);
     },
     [runPixelQuery],
   );
@@ -217,50 +276,53 @@ export function App() {
       />
 
       {/* Top Mission-Control Header Bar */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between px-4">
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between gap-2 px-4">
         {/* Left status indicator */}
-        <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-slate-800/90 bg-slate-950/85 px-3 py-1.5 shadow-lg backdrop-blur-md">
+        <div className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-full border border-slate-800/90 bg-slate-950/85 px-3 py-1.5 shadow-lg backdrop-blur-md">
           <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.9)]" />
           <span className="text-xs font-semibold tracking-tight text-slate-100">
             ZameenTime
           </span>
-          <span className="hidden text-xs text-slate-500 sm:inline">·</span>
-          <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">
+          <span className="hidden text-xs text-slate-500 xl:inline">·</span>
+          <span className="hidden font-mono text-[11px] text-slate-400 xl:inline">
             Bengaluru 25×25 km · us-west-2
           </span>
         </div>
 
+        {/* Bengaluru Locality & Coordinate Search */}
+        <LocalitySearch onSelectLocation={handleSearchSelect} />
+
         {/* Center Mode Pill Toggle */}
         <nav
           aria-label="Map visualization mode"
-          className="pointer-events-auto flex items-center rounded-full border border-slate-700/85 bg-slate-950/90 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+          className="pointer-events-auto flex shrink-0 items-center rounded-full border border-slate-700/85 bg-slate-950/90 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-xl"
         >
           <button
             type="button"
-            onClick={() => setViewMode("heatmap")}
+            onClick={() => handleChangeViewMode("heatmap")}
             aria-pressed={viewMode === "heatmap"}
-            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
               viewMode === "heatmap"
                 ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.5)]"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
-            <span>Atlas Heatmap</span>
+            <span className="hidden sm:inline">Atlas Heatmap</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setViewMode("swipe")}
+            onClick={() => handleChangeViewMode("swipe")}
             aria-pressed={viewMode === "swipe"}
-            className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
               viewMode === "swipe"
                 ? "bg-cyan-500/20 text-cyan-200 shadow-[inset_0_0_0_1px_rgba(34,211,238,0.5)]"
                 : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <SplitSquareHorizontal className="h-3.5 w-3.5" />
-            <span>RGB Curtain Swipe</span>
+            <span className="hidden sm:inline">RGB Curtain Swipe</span>
           </button>
         </nav>
 
@@ -268,12 +330,12 @@ export function App() {
         <button
           type="button"
           onClick={() => setXrayOpen(true)}
-          className="pointer-events-auto flex items-center gap-2 rounded-full border border-cyan-500/45 bg-slate-950/90 px-3.5 py-1.5 text-xs font-semibold text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.16)] backdrop-blur-md transition hover:border-cyan-400 hover:bg-cyan-500/15"
+          className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-full border border-cyan-500/45 bg-slate-950/90 px-3 py-1.5 text-xs font-semibold text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.16)] backdrop-blur-md transition hover:border-cyan-400 hover:bg-cyan-500/15"
         >
           <Cpu className="h-3.5 w-3.5 text-cyan-400" />
-          <span>System X-Ray</span>
+          <span className="hidden md:inline">System X-Ray</span>
           {atlas ? (
-            <span className="hidden rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300 md:inline">
+            <span className="hidden rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300 lg:inline">
               {atlas.serve_ms.toFixed(1)} ms
             </span>
           ) : null}
@@ -305,6 +367,7 @@ export function App() {
         onToggleOpen={() => setRightInspectorOpen((o) => !o)}
         queryResult={queryResult}
         isLoading={queryLoading}
+        viewMode={viewMode}
         onFlyToNearestHotspot={handleSelectHotspotCoords}
       />
 

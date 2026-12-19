@@ -238,5 +238,104 @@ describe("PinInspector AI Hydrologist Brief panel", () => {
     expect(screen.getByText("45")).toBeInTheDocument();
     expect(screen.getByText("50x")).toBeInTheDocument();
     expect(screen.getByText("2.43s")).toBeInTheDocument();
+    expect(screen.getByText("~$0.08 / City Refresh")).toBeInTheDocument();
+    expect(screen.getByText("~$0.002 / 1K Pin Reads")).toBeInTheDocument();
+    expect(screen.getByText("54% I/O Eliminated")).toBeInTheDocument();
+    expect(screen.getByText("$0 Repeat AI/Voice")).toBeInTheDocument();
+  });
+
+  it("renders Winter Decision Card, switches personas, copies plot link, and exports Winter Brief (.txt)", async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    const createdBlobs: Blob[] = [];
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    const createObjectUrlMock = vi.fn((blob: Blob) => {
+      createdBlobs.push(blob);
+      return "blob:zameentime-test";
+    });
+    const revokeObjectUrlMock = vi.fn();
+    URL.createObjectURL = createObjectUrlMock;
+    URL.revokeObjectURL = revokeObjectUrlMock;
+
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValueOnce(
+          new Response(JSON.stringify(makeExplainResponse("en")), { status: 200 }),
+        ),
+      );
+
+      render(
+        <PinInspector
+          isOpen={true}
+          onToggleOpen={() => {}}
+          queryResult={makeQueryResult(688, 488)}
+          isLoading={false}
+          viewMode="swipe"
+          onFlyToNearestHotspot={() => {}}
+        />,
+      );
+
+      // Default persona: Homebuyer / Tenant
+      expect(
+        screen.getByText("WINTER BLINDSPOT — HIGH FLOOD SURGE"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Inspect basement drainage, plinth height, and sump pumps/),
+      ).toBeInTheDocument();
+
+      // Switch to Civic Planner
+      fireEvent.click(screen.getByRole("button", { name: "Civic Planner" }));
+      expect(
+        screen.getByText(/Priority winter desilting window: high seasonal surge/),
+      ).toBeInTheDocument();
+
+      // Copy Plot Link -> copies permalink and shows "Copied!"
+      fireEvent.click(screen.getByRole("button", { name: /Copy Plot Link/i }));
+      await waitFor(() => {
+        expect(screen.getByText("Copied!")).toBeInTheDocument();
+      });
+      expect(writeTextMock).toHaveBeenCalledWith(
+        `${window.location.origin}${window.location.pathname}?lat=12.936900&lon=77.668500&mode=swipe`,
+      );
+
+      // Generate AI Hydrologist brief then export Winter Brief (.txt)
+      fireEvent.click(screen.getByRole("button", { name: /Generate Brief & Audio/i }));
+      await waitFor(() => {
+        expect(
+          screen.getByText("Seasonal Water Surge Near Pixel 688,488"),
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Export Winter Brief \(\.txt\)/i }),
+      );
+      expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:zameentime-test");
+
+      const exportedText = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(createdBlobs[0]);
+      });
+      expect(exportedText).toContain("Audience Persona   : Civic Planner");
+      expect(exportedText).toContain("WINTER BLINDSPOT — HIGH FLOOD SURGE");
+      expect(exportedText).toContain("Seasonal Water Surge Near Pixel 688,488");
+      expect(exportedText).toContain("bengaluru-20261219-103424");
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
   });
 });

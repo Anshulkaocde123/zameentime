@@ -19,6 +19,8 @@ import type {
 } from "../types/atlas";
 import {
   buildCalibrationPresets,
+  buildPlotPermalink,
+  buildWinterBriefText,
   formatCalibrationName,
   formatPercent,
   formatSceneBadgeLabel,
@@ -26,6 +28,8 @@ import {
   formatWilsonRange,
   getConfidenceBadgeMeta,
   getRiskBadgeMeta,
+  getWinterDecisionVerdict,
+  parseInitialUrlState,
   resolveCalibrationCoords,
 } from "../utils/format";
 
@@ -466,5 +470,228 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
 
     expect(formatCalibrationName("indiranagar_control")).toBe("Indiranagar");
     expect(formatCalibrationName("custom_point")).toBe("Custom Point");
+  });
+
+  it("computes deterministic winter decision verdicts for all 5 risk tiers & both personas", () => {
+    const highHome = getWinterDecisionVerdict(
+      {
+        risk_class: "HIGH_SEASONAL_EXPANSION",
+        monsoon_freq: 0.25,
+        dry_freq: 0.0,
+        seasonal_delta: 0.25,
+        monsoon_water_count: 7,
+        monsoon_valid_count: 28,
+      },
+      "homebuyer",
+    );
+    expect(highHome.tone).toBe("red");
+    expect(highHome.badgeLabel).toBe("WINTER BLINDSPOT — HIGH FLOOD SURGE");
+    expect(highHome.headlineCopy).toContain("Looks dry in December (0.0%)");
+    expect(highHome.headlineCopy).toContain("7/28 monsoon passes (+25.0% surge)");
+
+    const highCivic = getWinterDecisionVerdict(
+      {
+        risk_class: "HIGH_SEASONAL_EXPANSION",
+        monsoon_freq: 0.25,
+        dry_freq: 0.0,
+        seasonal_delta: 0.25,
+        monsoon_water_count: 7,
+        monsoon_valid_count: 28,
+      },
+      "civic",
+    );
+    expect(highCivic.headlineCopy).toContain("Priority winter desilting window");
+    expect(highCivic.headlineCopy).toContain("+25.0%");
+
+    const permHome = getWinterDecisionVerdict(
+      {
+        risk_class: "PERMANENT_WATER",
+        monsoon_freq: 0.9,
+        dry_freq: 0.8,
+        seasonal_delta: 0.1,
+        monsoon_water_count: 18,
+        monsoon_valid_count: 20,
+      },
+      "homebuyer",
+    );
+    expect(permHome.tone).toBe("blue-amber");
+    expect(permHome.badgeLabel).toBe("PERMANENT WATER BODY / BUFFER ZONE");
+    expect(permHome.headlineCopy).toContain("dry (80.0%) and monsoon (90.0%)");
+    expect(permHome.headlineCopy).toContain("NGT / BBMP");
+
+    const permCivic = getWinterDecisionVerdict(
+      {
+        risk_class: "PERMANENT_WATER",
+        monsoon_freq: 0.9,
+        dry_freq: 0.8,
+        seasonal_delta: 0.1,
+        monsoon_water_count: 18,
+        monsoon_valid_count: 20,
+      },
+      "civic",
+    );
+    expect(permCivic.headlineCopy).toContain("20 passes");
+    expect(permCivic.headlineCopy).toContain("hyacinth");
+
+    const modHome = getWinterDecisionVerdict(
+      {
+        risk_class: "MODERATE_SEASONAL_WATER",
+        monsoon_freq: 0.18,
+        dry_freq: 0.02,
+        seasonal_delta: 0.16,
+        monsoon_water_count: 5,
+        monsoon_valid_count: 28,
+      },
+      "homebuyer",
+    );
+    expect(modHome.tone).toBe("amber");
+    expect(modHome.badgeLabel).toBe("MODERATE MONSOON ACCUMULATION");
+    expect(modHome.headlineCopy).toContain("Dry in winter (2.0%)");
+    expect(modHome.headlineCopy).toContain("18.0%");
+
+    const modCivic = getWinterDecisionVerdict(
+      {
+        risk_class: "MODERATE_SEASONAL_WATER",
+        monsoon_freq: 0.18,
+        dry_freq: 0.02,
+        seasonal_delta: 0.16,
+        monsoon_water_count: 5,
+        monsoon_valid_count: 28,
+      },
+      "civic",
+    );
+    expect(modCivic.headlineCopy).toContain("+16.0% seasonal jump");
+
+    const dryHome = getWinterDecisionVerdict(
+      {
+        risk_class: "LOW_SIGNAL_DRY",
+        monsoon_freq: 0.0,
+        dry_freq: 0.0,
+        seasonal_delta: 0.0,
+        monsoon_water_count: 0,
+        monsoon_valid_count: 25,
+      },
+      "homebuyer",
+    );
+    expect(dryHome.tone).toBe("green");
+    expect(dryHome.badgeLabel).toBe("CLEAR — CONSISTENTLY DRY");
+    expect(dryHome.headlineCopy).toContain("0.0% monsoon, 0.0% dry");
+
+    const dryCivic = getWinterDecisionVerdict(
+      {
+        risk_class: "LOW_SIGNAL_DRY",
+        monsoon_freq: 0.0,
+        dry_freq: 0.0,
+        seasonal_delta: 0.0,
+        monsoon_water_count: 0,
+        monsoon_valid_count: 25,
+      },
+      "civic",
+    );
+    expect(dryCivic.headlineCopy).toContain("Stable dry urban ground");
+
+    const insuff = getWinterDecisionVerdict(
+      {
+        risk_class: "INSUFFICIENT_DATA",
+        monsoon_freq: 0.0,
+        dry_freq: 0.0,
+        seasonal_delta: 0.0,
+        monsoon_water_count: 0,
+        monsoon_valid_count: 1,
+      },
+      "homebuyer",
+    );
+    expect(insuff.tone).toBe("slate");
+    expect(insuff.badgeLabel).toBe("LOW SATELLITE VISIBILITY");
+    expect(insuff.headlineCopy).toContain("Too few cloud-free passes (1)");
+  });
+
+  it("builds plot permalinks, parses initial URL state, and formats Winter Inspection Memos", () => {
+    const link = buildPlotPermalink(
+      12.9369,
+      77.6685,
+      "swipe",
+      "https://atlas.zameentime.in",
+      "/",
+    );
+    expect(link).toBe(
+      "https://atlas.zameentime.in/?lat=12.936900&lon=77.668500&mode=swipe",
+    );
+
+    expect(parseInitialUrlState("?lat=12.9784&lon=77.6408&mode=swipe")).toEqual({
+      lat: 12.9784,
+      lon: 77.6408,
+      mode: "swipe",
+    });
+    expect(parseInitialUrlState("?lat=bad&lon=77.6&mode=heatmap")).toEqual({
+      lat: null,
+      lon: null,
+      mode: "heatmap",
+    });
+    expect(parseInitialUrlState("?lat=999&lon=77.6")).toEqual({
+      lat: null,
+      lon: null,
+      mode: "heatmap",
+    });
+
+    const sampleQuery: QueryResponse = {
+      city: "bengaluru",
+      lat: 12.9369,
+      lon: 77.6685,
+      pixel_lat: 12.936917,
+      pixel_lon: 77.66856,
+      monsoon_water_count: 7,
+      monsoon_valid_count: 28,
+      monsoon_freq: 0.25,
+      monsoon_wilson_ci: [0.1268, 0.4336],
+      dry_water_count: 0,
+      dry_valid_count: 23,
+      dry_freq: 0.0,
+      dry_wilson_ci: [0.0, 0.1431],
+      seasonal_delta: 0.25,
+      neighborhood_60m_mean_monsoon_freq: 0.2695,
+      yearly_monsoon: {
+        "2023": { water: 5, valid: 8, freq: 0.625 },
+        "2024": { water: 0, valid: 7, freq: 0.0 },
+        "2025": { water: 2, valid: 4, freq: 0.5 },
+        "2026": { water: 0, valid: 9, freq: 0.0 },
+      },
+      confidence_tier: "HIGH",
+      risk_class: "HIGH_SEASONAL_EXPANSION",
+      nearest_hotspot: {
+        id: "hotspot-09",
+        area_hectares: 6.96,
+        centroid_lat: 12.9354,
+        centroid_lon: 77.669,
+        distance_km: 0.17,
+        mean_seasonal_delta: 0.2981,
+        mean_monsoon_freq: 0.32,
+        mean_dry_freq: 0.02,
+      },
+      telemetry: {
+        total_ms: 14.5,
+        cog_read_ms: 12.1,
+        mvcc_cache_hit: true,
+        active_run_id: "bengaluru-20261219-123230",
+        pixel_row: 688,
+        pixel_col: 488,
+      },
+    };
+    const verdict = getWinterDecisionVerdict(sampleQuery, "homebuyer");
+    const memoNoAi = buildWinterBriefText({
+      queryResult: sampleQuery,
+      persona: "homebuyer",
+      verdict,
+      permalink: link,
+      generatedAtIso: "2026-12-19T12:45:00Z",
+    });
+    expect(memoNoAi).toContain("ZAMEENTIME: WATER ATLAS — WINTER INSPECTION MEMO");
+    expect(memoNoAi).toContain("WINTER BLINDSPOT — HIGH FLOOD SURGE");
+    expect(memoNoAi).toContain("Row 688, Col 488");
+    expect(memoNoAi).toContain("12.7–43.4%");
+    expect(memoNoAi).toContain("2023: 62.5% (5/8 passes)");
+    expect(memoNoAi).toContain("hotspot-09");
+    expect(memoNoAi).toContain("bengaluru-20261219-123230");
+    expect(memoNoAi).toContain(link);
   });
 });

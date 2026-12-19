@@ -462,13 +462,15 @@ def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
     active_run_id = str(pixel_data["telemetry"]["active_run_id"])
     row = int(pixel_data["telemetry"]["pixel_row"])
     col = int(pixel_data["telemetry"]["pixel_col"])
+    block_row = row // 3
+    block_col = col // 3
     risk_class = str(pixel_data["risk_class"])
     confidence_tier = str(pixel_data["confidence_tier"])
     language_code = "hi-IN" if lang == "hi" else "en-IN"
     model_id = _get_bedrock_model_id()
 
-    brief_key = f"runs/{active_run_id}/briefs/{row}_{col}_{lang}.json"
-    audio_key = f"runs/{active_run_id}/briefs/{row}_{col}_{lang}.mp3"
+    brief_key = f"runs/{active_run_id}/briefs/b{block_row}_{block_col}_{lang}.json"
+    audio_key = f"runs/{active_run_id}/briefs/b{block_row}_{block_col}_{lang}.mp3"
 
     cached_doc, cached_brief = _read_cached_brief(s3, bucket, brief_key)
     audio_exists = _s3_object_exists(s3, bucket, audio_key) if include_audio else True
@@ -515,6 +517,8 @@ def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
                 "city": city,
                 "active_run_id": active_run_id,
                 "lang": lang,
+                "block_row": block_row,
+                "block_col": block_col,
                 "pixel_row": row,
                 "pixel_col": col,
                 "risk_class": risk_class,
