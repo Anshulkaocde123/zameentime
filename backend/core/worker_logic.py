@@ -20,6 +20,7 @@ from backend.core.physics import (
 
 GDAL_ENV: dict[str, str] = {
     "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+    "GDAL_HTTP_MERGE_CONSECUTIVE_RANGES": "YES",
     "AWS_NO_SIGN_REQUEST": "YES",
 }
 

@@ -3,6 +3,7 @@ name = "zameentime"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "boto3>=1.45.3",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
     "pyproj>=3.8.0",

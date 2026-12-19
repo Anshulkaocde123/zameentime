@@ -1,0 +1,98 @@
+{
+  "Comment": "ZameenTime Water Atlas - Distributed Map Batch Pipeline (2023-2026)",
+  "StartAt": "PlanManifest",
+  "States": {
+    "PlanManifest": {
+      "Type": "Task",
+      "Resource": "${PlannerFunctionArn}",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Next": "ProcessScenesMap"
+    },
+    "ProcessScenesMap": {
+      "Type": "Map",
+      "MaxConcurrencyPath": "$.max_concurrency",
+      "ToleratedFailurePercentage": 10,
+      "ItemReader": {
+        "Resource": "arn:aws:states:::s3:getObject",
+        "ReaderConfig": {
+          "InputType": "JSON"
+        },
+        "Parameters": {
+          "Bucket.$": "$.manifest_bucket",
+          "Key.$": "$.manifest_key"
+        }
+      },
+      "ItemSelector": {
+        "run_id.$": "$.run_id",
+        "scene.$": "$$.Map.Item.Value"
+      },
+      "ResultWriter": {
+        "Resource": "arn:aws:states:::s3:putObject",
+        "Parameters": {
+          "Bucket": "${AtlasBucketName}",
+          "Prefix.$": "States.Format('runs/{}/map-results', $.run_id)"
+        }
+      },
+      "ResultPath": "$.map_result",
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "DISTRIBUTED",
+          "ExecutionType": "EXPRESS"
+        },
+        "StartAt": "RunRasterWorker",
+        "States": {
+          "RunRasterWorker": {
+            "Type": "Task",
+            "Resource": "${RasterWorkerFunctionArn}",
+            "Retry": [
+              {
+                "ErrorEquals": [
+                  "Lambda.TooManyRequestsException",
+                  "Lambda.ServiceException",
+                  "Lambda.AWSLambdaException",
+                  "Lambda.SdkClientException"
+                ],
+                "IntervalSeconds": 2,
+                "MaxAttempts": 5,
+                "BackoffRate": 2.0,
+                "JitterStrategy": "FULL"
+              }
+            ],
+            "End": true
+          }
+        }
+      },
+      "Next": "ReduceAndPublish"
+    },
+    "ReduceAndPublish": {
+      "Type": "Task",
+      "Resource": "${ReducerFunctionArn}",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "End": true
+    }
+  }
+}

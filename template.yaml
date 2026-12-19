@@ -1,0 +1,218 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: ZameenTime Water Atlas - Offline Distributed Map Batch Pipeline (us-west-2)
+
+Parameters:
+  MaxConcurrency:
+    Type: Number
+    Default: 8
+    MinValue: 1
+    MaxValue: 100
+    Description: Maximum concurrent Distributed Map child executions (leaves headroom under 10-concurrency cap).
+
+Globals:
+  Function:
+    Architectures:
+      - x86_64
+    Tracing: Active
+    Environment:
+      Variables:
+        ATLAS_BUCKET: !Ref AtlasBucket
+        ATLAS_TABLE: !Ref AtlasTable
+
+Resources:
+  AtlasBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods:
+              - GET
+              - HEAD
+            AllowedOrigins:
+              - "*"
+            AllowedHeaders:
+              - "*"
+            ExposedHeaders:
+              - ETag
+              - Content-Length
+            MaxAge: 3600
+
+  AtlasTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  PlannerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      Dockerfile: backend/Dockerfile
+      DockerContext: .
+      DockerTag: python3.12-v1
+    Properties:
+      PackageType: Image
+      MemorySize: 512
+      Timeout: 60
+      ImageConfig:
+        Command:
+          - backend.lambdas.planner.handler
+      Environment:
+        Variables:
+          MAX_CONCURRENCY: !Ref MaxConcurrency
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${AtlasBucket}/runs/*"
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt AtlasTable.Arn
+
+  RasterWorkerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      Dockerfile: backend/Dockerfile
+      DockerContext: .
+      DockerTag: python3.12-v1
+    Properties:
+      PackageType: Image
+      MemorySize: 1769
+      Timeout: 120
+      ImageConfig:
+        Command:
+          - backend.lambdas.raster_worker.handler
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${AtlasBucket}/runs/*/masks/*"
+
+  ReducerFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      Dockerfile: backend/Dockerfile
+      DockerContext: .
+      DockerTag: python3.12-v1
+    Properties:
+      PackageType: Image
+      MemorySize: 2048
+      Timeout: 300
+      EphemeralStorage:
+        Size: 1024
+      ImageConfig:
+        Command:
+          - backend.lambdas.reducer.handler
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - s3:ListBucket
+              Resource: !GetAtt AtlasBucket.Arn
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${AtlasBucket}/runs/*"
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !GetAtt AtlasTable.Arn
+
+  WaterAtlasStateMachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WaterAtlasStateMachineLeastPrivilege
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource:
+                  - !GetAtt PlannerFunction.Arn
+                  - !GetAtt RasterWorkerFunction.Arn
+                  - !GetAtt ReducerFunction.Arn
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !GetAtt AtlasBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${AtlasBucket}/runs/*"
+              - Effect: Allow
+                Action:
+                  - states:StartExecution
+                  - states:DescribeExecution
+                  - states:StopExecution
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:zameentime-water-atlas-pipeline"
+                  - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:zameentime-water-atlas-pipeline:*"
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                  - xray:GetSamplingRules
+                  - xray:GetSamplingTargets
+                Resource: "*"
+
+  WaterAtlasStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: zameentime-water-atlas-pipeline
+      Type: STANDARD
+      DefinitionUri: statemachine/water_atlas.asl.json
+      DefinitionSubstitutions:
+        PlannerFunctionArn: !GetAtt PlannerFunction.Arn
+        RasterWorkerFunctionArn: !GetAtt RasterWorkerFunction.Arn
+        ReducerFunctionArn: !GetAtt ReducerFunction.Arn
+        AtlasBucketName: !Ref AtlasBucket
+      Role: !GetAtt WaterAtlasStateMachineRole.Arn
+      Tracing:
+        Enabled: true
+
+Outputs:
+  AtlasBucketName:
+    Description: Private S3 bucket for Water Atlas manifests, masks, COGs, and PNG overlays
+    Value: !Ref AtlasBucket
+  AtlasTableName:
+    Description: DynamoDB table for run metadata, hotspots, and active MVCC snapshot pointer
+    Value: !Ref AtlasTable
+  StateMachineArn:
+    Description: ARN of the Water Atlas Distributed Map Step Functions state machine
+    Value: !Ref WaterAtlasStateMachine

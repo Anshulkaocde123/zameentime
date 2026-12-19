@@ -1,0 +1,15 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "zameentime-atlas"
+resolve_s3 = true
+s3_prefix = "zameentime-atlas"
+resolve_image_repos = true
+region = "us-west-2"
+profile = "winterhacks"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "MaxConcurrency=\"50\""
+
+[default.global.parameters]
+region = "us-west-2"

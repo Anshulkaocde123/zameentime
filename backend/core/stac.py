@@ -23,6 +23,7 @@ from backend.core.config import (
 
 REQUIRED_ASSETS: tuple[str, ...] = ("scl", "green", "nir", "swir16", "visual")
 SPECTRAL_BANDS: tuple[str, ...] = ("green", "nir", "swir16")
+ARCHIVE_SIZE_BANDS: tuple[str, ...] = ("scl", "green", "nir", "swir16")
 MAX_MANIFEST_RECORD_BYTES: int = 2048
 
 DEFAULT_SEASON_CLOUD_CAPS: dict[Season, float] = {
@@ -131,6 +132,12 @@ def _item_to_scene_dict(
     boa_offset_applied = boa_applied_raw if isinstance(boa_applied_raw, bool) else None
 
     assets = {name: _extract_asset_href(item.assets[name]) for name in REQUIRED_ASSETS}
+    file_sizes: dict[str, int] = {}
+    for band in ARCHIVE_SIZE_BANDS:
+        raw_size = item.assets[band].extra_fields.get("file:size")
+        if isinstance(raw_size, (int, float)) and not isinstance(raw_size, bool) and raw_size >= 0:
+            file_sizes[band] = int(raw_size)
+
     radiometry: dict[str, dict[str, float | int]] = {
         "scl": extract_band_radiometry(
             item.assets["scl"],
@@ -145,7 +152,7 @@ def _item_to_scene_dict(
             include_scale_offset=True,
         )
 
-    return {
+    scene_dict: dict[str, Any] = {
         "scene_key": f"{year}/{season}/{item.id}",
         "id": item.id,
         "datetime": dt.isoformat(),
@@ -162,6 +169,9 @@ def _item_to_scene_dict(
         "assets": assets,
         "radiometry": radiometry,
     }
+    if file_sizes:
+        scene_dict["file_sizes"] = file_sizes
+    return scene_dict
 
 
 def deduplicate_same_date_items(scenes: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -294,6 +304,18 @@ def build_manifest(
                 },
             ),
         }
+        raw_sizes = scene.get("file_sizes") or scene.get("file:size")
+        if isinstance(raw_sizes, Mapping):
+            file_sizes = {
+                str(k): int(v)
+                for k, v in raw_sizes.items()
+                if k in ARCHIVE_SIZE_BANDS
+                and isinstance(v, (int, float))
+                and not isinstance(v, bool)
+                and v >= 0
+            }
+            if file_sizes:
+                record["file_sizes"] = file_sizes
         encoded_size = len(json.dumps(record, separators=(",", ":")).encode("utf-8"))
         if encoded_size >= MAX_MANIFEST_RECORD_BYTES:
             raise ValueError(
