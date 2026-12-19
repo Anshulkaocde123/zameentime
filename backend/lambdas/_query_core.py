@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import threading
@@ -25,7 +26,16 @@ from backend.core.grid import BENGALURU_GRID
 from backend.core.physics import wilson_interval
 from backend.lambdas._aws import require_env
 
+logger = logging.getLogger(__name__)
+
 SUPPORTED_CITIES: frozenset[str] = frozenset({"bengaluru"})
+ALLOWED_ORIGINS: frozenset[str] = frozenset(
+    {
+        "https://zameentime.amplify.app",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    }
+)
 HYDROLOGICAL_YEARS: tuple[int, ...] = (2023, 2024, 2025, 2026)
 OVERLAY_NAMES: tuple[str, ...] = (
     "seasonal_expansion",
@@ -100,8 +110,8 @@ def clear_caches() -> None:
             try:
                 if not ds.closed:
                     ds.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ignoring dataset close error: %s", exc)
         _DATASET_CACHE.clear()
 
 
@@ -121,17 +131,51 @@ def from_dynamodb(value: Any) -> Any:
     return value
 
 
+def extract_request_origin(event: dict[str, Any] | None) -> str | None:
+    """Return the incoming Origin header value using case-insensitive key lookup."""
+    headers = (event or {}).get("headers")
+    if not isinstance(headers, dict):
+        return None
+    for key, val in headers.items():
+        if str(key).strip().lower() == "origin" and val is not None:
+            origin = str(val).strip()
+            return origin or None
+    return None
+
+
+def build_cors_headers(
+    event: dict[str, Any] | None,
+    *,
+    allow_methods: str,
+    allow_headers: str = "Content-Type",
+) -> dict[str, str]:
+    """Return allowlisted CORS headers (never '*') with Vary: Origin."""
+    headers: dict[str, str] = {
+        "Access-Control-Allow-Methods": allow_methods,
+        "Access-Control-Allow-Headers": allow_headers,
+        "Vary": "Origin",
+    }
+    origin = extract_request_origin(event)
+    if origin and origin.lower() in ALLOWED_ORIGINS:
+        headers["Access-Control-Allow-Origin"] = origin
+    return headers
+
+
 def json_response(
     status_code: int,
     payload: Any,
     cors_headers: dict[str, str],
 ) -> dict[str, Any]:
+    headers: dict[str, str] = {
+        "Content-Type": "application/json",
+        "X-Content-Type-Options": "nosniff",
+        **cors_headers,
+    }
+    if status_code >= 400:
+        headers["Cache-Control"] = "no-store"
     return {
         "statusCode": status_code,
-        "headers": {
-            "Content-Type": "application/json",
-            **cors_headers,
-        },
+        "headers": headers,
         "body": json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
     }
 
@@ -139,7 +183,10 @@ def json_response(
 def options_response(cors_headers: dict[str, str]) -> dict[str, Any]:
     return {
         "statusCode": 204,
-        "headers": dict(cors_headers),
+        "headers": {
+            "X-Content-Type-Options": "nosniff",
+            **cors_headers,
+        },
         "body": "",
     }
 
@@ -315,8 +362,8 @@ def get_or_open_cog(bucket: str, master_cog_key: str) -> Any:
             try:
                 if not old_ds.closed:
                     old_ds.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Ignoring dataset close error: %s", exc)
 
     vsis3_uri = f"/vsis3/{bucket}/{master_cog_key.lstrip('/')}"
     new_ds = rasterio.open(vsis3_uri)
@@ -346,8 +393,8 @@ def evict_cog(bucket: str, master_cog_key: str) -> None:
         try:
             if not ds.closed:
                 ds.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Ignoring dataset close error: %s", exc)
 
 
 def _read_cog_windows(
@@ -456,6 +503,34 @@ def load_full_summary(
     return summary
 
 
+def validate_city(raw_city: Any) -> str:
+    """Validate optional city parameter without echoing untrusted user input on error."""
+    if raw_city is None:
+        return "bengaluru"
+    if not isinstance(raw_city, str):
+        raise QueryCoreError(
+            400,
+            {
+                "error": "UNSUPPORTED_CITY",
+                "message": "Unsupported city parameter.",
+                "supported_cities": sorted(SUPPORTED_CITIES),
+            },
+        )
+    city_norm = raw_city.strip().lower()
+    if not city_norm:
+        return "bengaluru"
+    if city_norm not in SUPPORTED_CITIES:
+        raise QueryCoreError(
+            400,
+            {
+                "error": "UNSUPPORTED_CITY",
+                "message": "Unsupported city parameter.",
+                "supported_cities": sorted(SUPPORTED_CITIES),
+            },
+        )
+    return city_norm
+
+
 def validate_coordinates(
     raw_lat: Any,
     raw_lon: Any,
@@ -515,7 +590,7 @@ def validate_coordinates(
             400,
             {
                 "error": "OUT_OF_BOUNDS",
-                "message": f"Coordinates ({lat}, {lon}) lie outside Bengaluru coverage grid.",
+                "message": "Coordinates lie outside Bengaluru coverage grid.",
                 "bounds": bounds,
             },
         )
@@ -534,16 +609,7 @@ def query_pixel_telemetry(
 ) -> dict[str, Any]:
     """Execute O(1) /vsis3/ Master COG read, Wilson CI, risk classification & nearest hotspot."""
     start_time = t_start if t_start is not None else time.perf_counter()
-    city_norm = str(city or "bengaluru").strip().lower()
-    if city_norm not in SUPPORTED_CITIES:
-        raise QueryCoreError(
-            400,
-            {
-                "error": "UNSUPPORTED_CITY",
-                "city": city_norm,
-                "supported_cities": sorted(SUPPORTED_CITIES),
-            },
-        )
+    city_norm = validate_city(city)
 
     lat_val, lon_val, row, col = validate_coordinates(lat, lon)
     bucket = require_env("ATLAS_BUCKET")

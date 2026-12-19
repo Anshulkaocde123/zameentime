@@ -13,28 +13,33 @@ from botocore.exceptions import ClientError
 
 from backend.lambdas._aws import require_env, utc_now_iso
 from backend.lambdas._query_core import (
+    ALLOWED_ORIGINS,
     PRESIGNED_URL_TTL_SECONDS,
-    SUPPORTED_CITIES,
     QueryCoreError,
+    build_cors_headers,
     clear_caches,
     extract_method_and_path,
     get_dynamodb_resource,
     get_region,
     get_s3_client,
+    haversine_km,
     json_response,
     options_response,
     query_pixel_telemetry,
+    validate_city,
     validate_coordinates,
 )
 
 __all__ = [
-    "CORS_HEADERS",
+    "ALLOWED_ORIGINS",
     "DEFAULT_BEDROCK_MODEL_ID",
     "POLLY_ENGINE",
     "POLLY_OUTPUT_FORMAT",
     "POLLY_VOICE_ID",
     "SUPPORTED_LANGUAGES",
     "InvalidBriefOutputError",
+    "build_brief_cache_keys",
+    "classify_trend",
     "clear_caches",
     "get_bedrock_client",
     "get_dynamodb_resource",
@@ -42,6 +47,7 @@ __all__ = [
     "get_s3_client",
     "handler",
     "parse_brief_json",
+    "resolve_nearest_landmark",
 ]
 
 SUPPORTED_LANGUAGES: frozenset[str] = frozenset({"en", "hi"})
@@ -49,6 +55,71 @@ DEFAULT_BEDROCK_MODEL_ID: str = "us.amazon.nova-lite-v1:0"
 POLLY_VOICE_ID: str = "Kajal"
 POLLY_ENGINE: str = "neural"
 POLLY_OUTPUT_FORMAT: str = "mp3"
+LANDMARK_MAX_DISTANCE_KM: float = 1.5
+
+BENGALURU_LANDMARKS: tuple[tuple[str, float, float], ...] = (
+    ("Bellandur Lake", 12.9369, 77.6685),
+    ("Varthur Lake", 12.9482, 77.7418),
+    ("Ulsoor Lake", 12.9818, 77.6203),
+    ("Ecospace Outer Ring Road", 12.9279, 77.6810),
+    ("Indiranagar", 12.9784, 77.6408),
+    ("Whitefield", 12.9698, 77.7500),
+    ("Marathahalli", 12.9591, 77.6974),
+    ("Sarjapur Road", 12.9116, 77.6851),
+    ("HSR Layout", 12.9116, 77.6389),
+    ("Koramangala", 12.9352, 77.6245),
+    ("Hebbal Lake", 13.0457, 77.5882),
+    ("Nagawara Lake", 13.0445, 77.6064),
+    ("Agara Lake", 12.9219, 77.6410),
+    ("Kaikondrahalli Lake", 12.9163, 77.6741),
+    ("KR Puram / Vengaiah Lake", 13.0110, 77.7010),
+    ("Mahadevapura", 12.9918, 77.6873),
+    ("CV Raman Nagar", 12.9855, 77.6639),
+    ("Domlur", 12.9610, 77.6387),
+    ("BTM Layout", 12.9166, 77.6101),
+    ("Manyata Tech Park", 13.0458, 77.6204),
+    ("Bagmane Tech Park", 12.9803, 77.6619),
+    ("HAL Airport Road", 12.9585, 77.6630),
+    ("Yemalur", 12.9462, 77.6836),
+    ("Brookefield", 12.9655, 77.7176),
+)
+
+TREND_RULES: dict[str, str] = {
+    "FLAT_PERMANENT": (
+        "Flat permanent water across all 4 years (~100%). "
+        "STRICTLY FORBIDDEN to claim an increasing trend, decreasing trend, or future increase."
+    ),
+    "STABLE_DRY": (
+        "Consistently dry across all 4 years. "
+        "STRICTLY FORBIDDEN to claim any increasing trend."
+    ),
+    "OPTICAL_MASKED_VARIABLE": (
+        "Intermittent high-water years with zero-reading years; floating hyacinth or lake foam "
+        "on urban lakes can mask open water in optical Sentinel-2 passes. "
+        "Mention this optical caveat and do NOT claim a steady linear increase."
+    ),
+    "ISOLATED_SPIKE_DRY": (
+        "Predominantly dry with a single isolated historical blip (not an upward trend). "
+        "STRICTLY FORBIDDEN to claim an increasing trend or rising risk."
+    ),
+    "UPWARD_SURGE": (
+        "Recent 2-year monsoon water average exceeds the initial 2-year average by >=15 "
+        "percentage points without dropping back to 0%; you may describe an increasing recent "
+        "monsoon water signal grounded strictly in the yearly counts."
+    ),
+    "DOWNWARD_SHIFT": (
+        "Recent 2-year monsoon water average is at least 15 percentage points lower than the "
+        "initial 2-year average. STRICTLY FORBIDDEN to claim an increasing trend."
+    ),
+    "SEASONAL_FLUCTUATION": (
+        "Year-to-year seasonal fluctuation without a sustained upward surge. "
+        "STRICTLY FORBIDDEN to claim an increasing trend or rising future risk."
+    ),
+    "INSUFFICIENT_DATA": (
+        "Insufficient clear Sentinel-2 monsoon passes to establish a multi-year trend. "
+        "STRICTLY FORBIDDEN to claim an increasing or decreasing trend."
+    ),
+}
 
 _S3_MISSING_CODES: frozenset[str] = frozenset(
     {"NoSuchKey", "404", "NotFound", "AccessDenied", "403", "Forbidden"}
@@ -60,40 +131,51 @@ _REQUIRED_BRIEF_STR_FIELDS: tuple[str, ...] = (
     "spoken_script",
 )
 
-CORS_HEADERS: dict[str, str] = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
-}
-
 SYSTEM_PROMPT: str = (
-    "You are a concise Indian urban hydrologist briefing a municipal planner or resident "
-    "on a single 20m Sentinel-2 pixel.\n\n"
-    "STRICT GROUNDING RULES:\n"
-    "1. Cite ONLY verified values from the provided JSON telemetry: monsoon/dry frequency, "
-    "water and valid pass counts, 95% Wilson CI bounds, seasonal delta, 2023-2026 yearly "
-    "monsoon trend, 60m neighborhood mean monsoon frequency, nearest hotspot "
-    "ID/distance/area, risk_class, and confidence_tier.\n"
-    "2. NEVER invent place names (no guessed lake, ward, or road names), rainfall totals "
-    "in mm, or unverified local causes. Refer only to coordinates, pixel row/col, or "
-    "the hotspot ID if present.\n"
-    "3. Explicitly note Sentinel-2 optical limitations when relevant: dense water "
-    "hyacinth or floating vegetation can mask open water in optical bands (e.g., low "
-    "dry-season detection or sharp year-to-year swings), and highlight low clear-pass "
-    "count whenever confidence_tier is LOW or INSUFFICIENT_DATA.\n"
-    "4. Language rule:\n"
-    '   - If target_language is "hi", write headline, summary, key_drivers, '
-    "recommendation, and spoken_script in natural, clear Hindi (Devanagari script), "
-    "keeping digits, percentages, and technical terms like MNDWI or Wilson CI clean "
-    "and readable.\n"
-    '   - If target_language is "en", write in concise, clear Indian English.\n\n'
+    "You are a concise Indian urban hydrologist briefing a Bengaluru homeowner or BBMP ward "
+    "officer on a single 20m Sentinel-2 plot.\n\n"
+    "STRICT GROUNDING & ANTI-HALLUCINATION RULES:\n"
+    "1. Cite ONLY verified values from the provided JSON telemetry: dry_baseline frequency_pct, "
+    "monsoon frequency_pct, water/valid pass counts, 95% Wilson CI bounds, seasonal_delta_pct, "
+    "2023-2026 yearly monsoon counts, neighborhood_60m_mean_monsoon_pct, nearest_hotspot "
+    "(ID, distance_km rounded strictly to 2 decimal places like 0.38 km, area_hectares), "
+    "risk_class, confidence_tier, location.label, and trend_analysis.\n"
+    "2. LOCATION NAMING: Refer to the site using telemetry.location.label (and nearest_hotspot.id "
+    "if within_1km is true). STRICTLY FORBID raw grid coordinates or indices such as "
+    '"Pixel 460x335", "r688 c488", row/column numbers, or decimal lat/lon in headline or summary. '
+    "NEVER invent unverified lake, ward, or road names or rainfall totals in mm.\n"
+    "3. TREND RULE (CRITICAL): Strictly obey telemetry.trend_analysis.trend_code and "
+    "telemetry.trend_analysis.trend_rule. You are STRICTLY FORBIDDEN to claim an increasing trend, "
+    "rising trend, or future increase unless trend_code == \"UPWARD_SURGE\". When trend_code is "
+    '"OPTICAL_MASKED_VARIABLE", mention that floating water hyacinth or lake foam on urban lakes '
+    "can mask open water in optical Sentinel-2 passes and do NOT claim a steady linear increase.\n"
+    "4. SUMMARY CONTENT: In 2-3 sentences, cite BOTH dry_baseline.frequency_pct (December "
+    "dry-winter baseline) AND monsoon.frequency_pct (June-November monsoon behavior), plus 95% "
+    "Wilson CI, the 2023-2026 trend obeying trend_rule, 60m neighborhood mean %, and nearest "
+    "flood zone (explicitly cite nearest_hotspot.id and its 2-decimal distance_km_label whenever "
+    "within_1km is true). Highlight low clear-pass count if confidence_tier is LOW or "
+    "INSUFFICIENT_DATA.\n"
+    "5. HEADLINE DIFFERENTIATION: <= 12 words. Always reflect both telemetry.location.label and "
+    "the specific risk_class (e.g., permanent lake/buffer zone vs. high seasonal surge vs. "
+    "consistently dry plot). NEVER reuse identical generic headlines across risk classes.\n"
+    "6. LANGUAGE & PRACTICAL RECOMMENDATIONS:\n"
+    '   - If target_language is "en": write crisp Indian English with a practical December action '
+    "(check plinth height, basement drainage, and sump pumps before signing a lease/purchase; "
+    "verify BBMP/NGT lake buffer clearance; or schedule dry-winter stormwater drain desilting).\n"
+    '   - If target_language is "hi": write crisp, natural Devanagari Hindi suitable for Bengaluru '
+    'homeowners and BBMP ward officers. Standardize spelling strictly to "मानसून" '
+    '(NEVER write "मॉनसून"). Keep percentages, digits, and terms like Wilson CI clean. '
+    'STRICTLY FORBID impractical recommendations like "हवाई सर्वेक्षण" (aerial surveys) or '
+    '"उपग्रह प्रक्षेपण". Recommendations must be concrete December ground actions (जैसे '
+    "प्लिंथ की ऊंचाई, बेसमेंट ड्रेनेज व संप पंप की जांच; BBMP/NGT झील बफर जोन की पुष्टि; या "
+    "सर्दियों में स्टॉर्मवॉटर नाले की डीसिल्टिंग/सफाई).\n\n"
     "OUTPUT FORMAT (return ONLY valid JSON with these exact keys):\n"
     "{\n"
-    '  "headline": "string, <= 12 words",\n'
-    '  "summary": "string, 2-3 sentences grounded strictly in the telemetry including '
-    'CI, yearly trend, 60m neighborhood, and nearest hotspot",\n'
+    '  "headline": "string, <= 12 words, differentiated by locality and risk_class",\n'
+    '  "summary": "string, 2-3 sentences citing dry baseline %, monsoon %, CI, trend, 60m mean, '
+    'and nearest flood zone",\n'
     '  "key_drivers": ["2-3 short data-grounded bullet strings"],\n'
-    '  "recommendation": "string, 1 concrete municipal inspection or planning sentence",\n'
+    '  "recommendation": "string, 1 practical December inspection or civic action sentence",\n'
     '  "spoken_script": "string, 35-55 words of natural spoken prose for voice synthesis '
     "with NO markdown, NO bullet symbols, NO brackets, NO parentheses, and NO slashes "
     '(say X out of Y instead of X/Y)"\n'
@@ -117,12 +199,115 @@ def get_polly_client() -> Any:
     return boto3.client("polly", region_name=get_region())
 
 
-def _json_response(status_code: int, payload: Any) -> dict[str, Any]:
-    return json_response(status_code, payload, CORS_HEADERS)
-
-
 def _get_bedrock_model_id() -> str:
     return os.environ.get("BEDROCK_MODEL_ID", "").strip() or DEFAULT_BEDROCK_MODEL_ID
+
+
+def resolve_nearest_landmark(
+    lat: float,
+    lon: float,
+    *,
+    max_distance_km: float = LANDMARK_MAX_DISTANCE_KM,
+) -> tuple[str, float | None]:
+    """Return nearest Bengaluru landmark within max_distance_km, else 'Bengaluru 20m Plot'."""
+    best_name: str | None = None
+    best_dist = float("inf")
+    for name, lm_lat, lm_lon in BENGALURU_LANDMARKS:
+        dist = haversine_km(lat, lon, lm_lat, lm_lon)
+        if dist <= max_distance_km and dist < best_dist:
+            best_dist = dist
+            best_name = name
+    if best_name is None:
+        return "Bengaluru 20m Plot", None
+    return best_name, round(best_dist, 2)
+
+
+def classify_trend(pixel_data: dict[str, Any]) -> tuple[str, str]:
+    """Classify 2023-2026 monsoon yearly_series into deterministic (trend_code, trend_rule)."""
+    monsoon_valid = int(pixel_data.get("monsoon_valid_count") or 0)
+    monsoon_freq = float(pixel_data.get("monsoon_freq") or 0.0)
+    yearly = pixel_data.get("yearly_monsoon") or {}
+
+    qualifying: list[tuple[str, float]] = []
+    for year in ("2023", "2024", "2025", "2026"):
+        entry = yearly.get(year)
+        if not isinstance(entry, dict):
+            continue
+        valid = int(entry.get("valid") or 0)
+        if valid < 2:
+            continue
+        if "water" in entry and entry["water"] is not None and valid > 0:
+            freq = int(entry["water"]) / valid
+        else:
+            freq = float(entry.get("freq") or 0.0)
+        qualifying.append((year, freq))
+
+    if monsoon_valid < 2 or not qualifying:
+        code = "INSUFFICIENT_DATA"
+        return code, TREND_RULES[code]
+
+    if all(freq >= 0.90 - 1e-9 for _, freq in qualifying):
+        code = "FLAT_PERMANENT"
+        return code, TREND_RULES[code]
+
+    if all(freq <= 0.05 + 1e-9 for _, freq in qualifying) and monsoon_freq <= 0.05 + 1e-9:
+        code = "STABLE_DRY"
+        return code, TREND_RULES[code]
+
+    if (
+        monsoon_valid >= 10
+        and any(freq == 0.0 for _, freq in qualifying)
+        and any(freq >= 0.30 - 1e-9 for _, freq in qualifying)
+    ):
+        code = "OPTICAL_MASKED_VARIABLE"
+        return code, TREND_RULES[code]
+
+    moderate_years = [freq for _, freq in qualifying if freq > 0.05 + 1e-9]
+    if (
+        monsoon_freq <= 0.10 + 1e-9
+        and len(moderate_years) <= 1
+        and all(freq < 0.30 - 1e-9 for freq in moderate_years)
+    ):
+        code = "ISOLATED_SPIKE_DRY"
+        return code, TREND_RULES[code]
+
+    early = [freq for yr, freq in qualifying if yr in ("2023", "2024")]
+    recent = [freq for yr, freq in qualifying if yr in ("2025", "2026")]
+    if early and recent:
+        early_avg = sum(early) / len(early)
+        recent_avg = sum(recent) / len(recent)
+        seen_positive = False
+        dropped_to_zero = False
+        for _, freq in qualifying:
+            if freq > 0.0:
+                seen_positive = True
+            elif seen_positive and freq == 0.0:
+                dropped_to_zero = True
+                break
+
+        delta = recent_avg - early_avg
+        if delta >= 0.15 - 1e-9 and not dropped_to_zero:
+            code = "UPWARD_SURGE"
+            return code, TREND_RULES[code]
+        if delta <= -0.15 + 1e-9:
+            code = "DOWNWARD_SHIFT"
+            return code, TREND_RULES[code]
+
+    code = "SEASONAL_FLUCTUATION"
+    return code, TREND_RULES[code]
+
+
+def build_brief_cache_keys(
+    active_run_id: str,
+    row: int,
+    col: int,
+    lang: str,
+) -> tuple[str, str]:
+    """Return versioned v2 S3 cache keys (brief_json_key, audio_mp3_key) for 60m blocks."""
+    block_row = row // 3
+    block_col = col // 3
+    prefix = f"runs/{active_run_id}/briefs/v2_b{block_row}_{block_col}_{lang}"
+    return f"{prefix}.json", f"{prefix}.mp3"
 
 
 def _parse_json_body(event: dict[str, Any]) -> dict[str, Any]:
@@ -157,7 +342,7 @@ def _parse_json_body(event: dict[str, Any]) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise QueryCoreError(
             400,
-            {"error": "INVALID_REQUEST", "message": f"Invalid JSON body: {exc.msg}"},
+            {"error": "INVALID_REQUEST", "message": "Invalid JSON request body."},
         ) from exc
 
     if not isinstance(parsed, dict):
@@ -171,40 +356,25 @@ def _parse_json_body(event: dict[str, Any]) -> dict[str, Any]:
 def _validate_request(
     body: dict[str, Any],
 ) -> tuple[str, float, float, str, bool]:
-    city = str(body.get("city") or "bengaluru").strip().lower()
-    if city not in SUPPORTED_CITIES:
-        raise QueryCoreError(
-            400,
-            {
-                "error": "UNSUPPORTED_CITY",
-                "city": city,
-                "supported_cities": sorted(SUPPORTED_CITIES),
-            },
-        )
+    city = validate_city(body.get("city"))
 
     raw_lang = body.get("lang")
     if raw_lang is None or (isinstance(raw_lang, str) and not raw_lang.strip()):
         lang = "en"
-    elif not isinstance(raw_lang, str):
+    elif (
+        not isinstance(raw_lang, str)
+        or raw_lang.strip().lower() not in SUPPORTED_LANGUAGES
+    ):
         raise QueryCoreError(
             400,
             {
                 "error": "INVALID_LANGUAGE",
-                "message": "Field 'lang' must be 'en' or 'hi'.",
+                "message": "Unsupported language parameter. Allowed: en, hi.",
                 "supported_languages": sorted(SUPPORTED_LANGUAGES),
             },
         )
     else:
         lang = raw_lang.strip().lower()
-        if lang not in SUPPORTED_LANGUAGES:
-            raise QueryCoreError(
-                400,
-                {
-                    "error": "INVALID_LANGUAGE",
-                    "message": f"Unsupported language '{lang}'. Supported: en, hi.",
-                    "supported_languages": sorted(SUPPORTED_LANGUAGES),
-                },
-            )
 
     raw_audio = body.get("include_audio")
     if raw_audio is None:
@@ -275,24 +445,56 @@ def parse_brief_json(raw_text: str) -> dict[str, Any]:
     return brief
 
 
+def _normalize_hindi_brief(brief: dict[str, Any]) -> dict[str, Any]:
+    """Standardize Hindi monsoon spelling strictly to 'मानसून'."""
+    normalized = dict(brief)
+    for field in _REQUIRED_BRIEF_STR_FIELDS:
+        normalized[field] = str(normalized[field]).replace("मॉनसून", "मानसून")
+    normalized["key_drivers"] = [
+        str(item).replace("मॉनसून", "मानसून") for item in brief["key_drivers"]
+    ]
+    return normalized
+
+
 def _build_grounded_telemetry(pixel_data: dict[str, Any]) -> dict[str, Any]:
     tel = pixel_data["telemetry"]
     m_ci = pixel_data["monsoon_wilson_ci"]
     d_ci = pixel_data["dry_wilson_ci"]
+    location_label, landmark_dist_km = resolve_nearest_landmark(
+        float(pixel_data["lat"]),
+        float(pixel_data["lon"]),
+    )
+    trend_code, trend_rule = classify_trend(pixel_data)
+
+    raw_hs = pixel_data.get("nearest_hotspot")
+    grounded_hs: dict[str, Any] | None = None
+    if isinstance(raw_hs, dict):
+        raw_dist = raw_hs.get("distance_km")
+        dist_2dp = round(float(raw_dist), 2) if raw_dist is not None else None
+        grounded_hs = {
+            **raw_hs,
+            "distance_km": dist_2dp,
+            "distance_km_label": f"{dist_2dp:.2f} km" if dist_2dp is not None else None,
+            "within_1km": bool(dist_2dp is not None and dist_2dp <= 1.0),
+        }
+
     return {
         "city": pixel_data["city"],
         "active_run_id": tel["active_run_id"],
-        "coordinates": {
-            "queried_lat": pixel_data["lat"],
-            "queried_lon": pixel_data["lon"],
-            "snapped_pixel_lat": pixel_data["pixel_lat"],
-            "snapped_pixel_lon": pixel_data["pixel_lon"],
-            "pixel_row": tel["pixel_row"],
-            "pixel_col": tel["pixel_col"],
+        "location": {
+            "label": location_label,
+            "nearest_landmark_name": location_label if landmark_dist_km is not None else None,
+            "nearest_landmark_distance_km": landmark_dist_km,
         },
         "classification": {
             "risk_class": pixel_data["risk_class"],
             "confidence_tier": pixel_data["confidence_tier"],
+        },
+        "trend_analysis": {
+            "trend_code": trend_code,
+            "trend_rule": trend_rule,
+            "allow_increasing_language": trend_code == "UPWARD_SURGE",
+            "optical_hyacinth_caveat": trend_code == "OPTICAL_MASKED_VARIABLE",
         },
         "monsoon": {
             "water_passes": pixel_data["monsoon_water_count"],
@@ -325,7 +527,7 @@ def _build_grounded_telemetry(pixel_data: dict[str, Any]) -> dict[str, Any]:
             float(pixel_data["neighborhood_60m_mean_monsoon_freq"]) * 100.0, 1
         ),
         "yearly_monsoon_2023_2026": pixel_data["yearly_monsoon"],
-        "nearest_hotspot": pixel_data["nearest_hotspot"],
+        "nearest_hotspot": grounded_hs,
     }
 
 
@@ -393,9 +595,13 @@ def _invoke_bedrock_brief(
     lang: str,
     pixel_data: dict[str, Any],
 ) -> tuple[dict[str, Any], float]:
+    grounded_telemetry = _build_grounded_telemetry(pixel_data)
+    trend_info = grounded_telemetry["trend_analysis"]
     user_payload = {
         "target_language": lang,
-        "telemetry": _build_grounded_telemetry(pixel_data),
+        "trend_code": trend_info["trend_code"],
+        "trend_rule": trend_info["trend_rule"],
+        "telemetry": grounded_telemetry,
     }
     t_br = time.perf_counter()
     resp = bedrock.converse(
@@ -418,6 +624,8 @@ def _invoke_bedrock_brief(
         if isinstance(block, dict) and isinstance(block.get("text"), str)
     ]
     brief = parse_brief_json("\n".join(text_parts))
+    if lang == "hi":
+        brief = _normalize_hindi_brief(brief)
     return brief, bedrock_ms
 
 
@@ -442,7 +650,11 @@ def _synthesize_polly_mp3(
     return audio_bytes, polly_ms
 
 
-def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
+def _handle_explain(
+    event: dict[str, Any],
+    t_start: float,
+    cors_headers: dict[str, str],
+) -> dict[str, Any]:
     body = _parse_json_body(event)
     city, lat, lon, lang, include_audio = _validate_request(body)
 
@@ -469,14 +681,13 @@ def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
     language_code = "hi-IN" if lang == "hi" else "en-IN"
     model_id = _get_bedrock_model_id()
 
-    brief_key = f"runs/{active_run_id}/briefs/b{block_row}_{block_col}_{lang}.json"
-    audio_key = f"runs/{active_run_id}/briefs/b{block_row}_{block_col}_{lang}.mp3"
+    brief_key, audio_key = build_brief_cache_keys(active_run_id, row, col, lang)
 
     cached_doc, cached_brief = _read_cached_brief(s3, bucket, brief_key)
     audio_exists = _s3_object_exists(s3, bucket, audio_key) if include_audio else True
 
     if cached_brief is not None and audio_exists:
-        brief = cached_brief
+        brief = _normalize_hindi_brief(cached_brief) if lang == "hi" else cached_brief
         bedrock_ms = 0.0
         polly_ms = 0.0
         cache_hit = True
@@ -492,7 +703,7 @@ def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
                 get_bedrock_client(), model_id, lang, pixel_data
             )
         else:
-            brief = cached_brief
+            brief = _normalize_hindi_brief(cached_brief) if lang == "hi" else cached_brief
             bedrock_ms = 0.0
             effective_model_id = str((cached_doc or {}).get("model_id") or model_id)
 
@@ -513,6 +724,11 @@ def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
             audio_url = None
 
         if cached_brief is None:
+            trend_code, _ = classify_trend(pixel_data)
+            location_label, _ = resolve_nearest_landmark(
+                float(pixel_data["lat"]),
+                float(pixel_data["lon"]),
+            )
             cache_payload = {
                 "city": city,
                 "active_run_id": active_run_id,
@@ -521,6 +737,8 @@ def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
                 "block_col": block_col,
                 "pixel_row": row,
                 "pixel_col": col,
+                "location_label": location_label,
+                "trend_code": trend_code,
                 "risk_class": risk_class,
                 "confidence_tier": confidence_tier,
                 "model_id": effective_model_id,
@@ -537,7 +755,7 @@ def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
             )
 
     total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
-    return _json_response(
+    return json_response(
         200,
         {
             "city": city,
@@ -565,6 +783,7 @@ def _handle_explain(event: dict[str, Any], t_start: float) -> dict[str, Any]:
                 "model_id": effective_model_id,
             },
         },
+        cors_headers,
     )
 
 
@@ -572,23 +791,38 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """API Gateway HTTP API v2 handler for POST /v1/explain (AI Hydrologist & Polly)."""
     t_start = time.perf_counter()
     safe_event = event or {}
+    cors_headers = build_cors_headers(
+        safe_event, allow_methods="GET, POST, OPTIONS"
+    )
     method, path = extract_method_and_path(safe_event)
 
     if method == "OPTIONS":
-        return options_response(CORS_HEADERS)
+        return options_response(cors_headers)
 
     if method != "POST":
-        return _json_response(405, {"error": "METHOD_NOT_ALLOWED", "method": method})
+        return json_response(
+            405,
+            {"error": "METHOD_NOT_ALLOWED", "message": "HTTP method is not allowed."},
+            cors_headers,
+        )
 
     if path != "/v1/explain":
-        return _json_response(404, {"error": "NOT_FOUND", "path": path})
+        return json_response(
+            404,
+            {"error": "NOT_FOUND", "message": "Requested endpoint was not found."},
+            cors_headers,
+        )
 
     try:
-        return _handle_explain(safe_event, t_start)
+        return _handle_explain(safe_event, t_start, cors_headers)
     except QueryCoreError as exc:
-        return _json_response(exc.status_code, exc.payload)
-    except InvalidBriefOutputError as exc:
-        return _json_response(
+        return json_response(exc.status_code, exc.payload, cors_headers)
+    except InvalidBriefOutputError:
+        return json_response(
             502,
-            {"error": "INVALID_BRIEF_OUTPUT", "message": str(exc)},
+            {
+                "error": "INVALID_BRIEF_OUTPUT",
+                "message": "AI brief generator returned an invalid response.",
+            },
+            cors_headers,
         )

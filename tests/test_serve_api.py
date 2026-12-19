@@ -144,8 +144,9 @@ def _http_v2_event(
     method: str,
     path: str,
     query: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    return {
+    event: dict[str, Any] = {
         "version": "2.0",
         "routeKey": f"{method} {path}",
         "rawPath": path,
@@ -158,6 +159,9 @@ def _http_v2_event(
             },
         },
     }
+    if headers is not None:
+        event["headers"] = headers
+    return event
 
 
 def _build_12_band_cog(
@@ -308,24 +312,66 @@ def mocked_aws(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeS3Client, _FakeDyn
 def test_http_api_v2_cors_preflight_and_routing_errors(
     mocked_aws: tuple[_FakeS3Client, _FakeDynamoResource],
 ) -> None:
-    opt_resp = serve_api.handler(_http_v2_event("OPTIONS", "/v1/query"))
-    assert opt_resp["statusCode"] == 204
-    assert opt_resp["headers"]["Access-Control-Allow-Origin"] == "*"
-    assert opt_resp["headers"]["Access-Control-Allow-Methods"] == "GET, OPTIONS"
-    assert opt_resp["headers"]["Access-Control-Allow-Headers"] == "Content-Type"
+    opt_allowed = serve_api.handler(
+        _http_v2_event("OPTIONS", "/v1/query", headers={"Origin": "https://zameentime.amplify.app"})
+    )
+    assert opt_allowed["statusCode"] == 204
+    assert opt_allowed["headers"]["Access-Control-Allow-Origin"] == "https://zameentime.amplify.app"
+    assert opt_allowed["headers"]["Vary"] == "Origin"
+    assert opt_allowed["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert opt_allowed["headers"]["Access-Control-Allow-Methods"] == "GET, OPTIONS"
+    assert opt_allowed["headers"]["Access-Control-Allow-Headers"] == "Content-Type"
 
-    post_resp = serve_api.handler(_http_v2_event("POST", "/v1/query"))
+    opt_local = serve_api.handler(
+        _http_v2_event("OPTIONS", "/v1/query", headers={"origin": "http://localhost:5173"})
+    )
+    assert opt_local["headers"]["Access-Control-Allow-Origin"] == "http://localhost:5173"
+
+    opt_evil = serve_api.handler(
+        _http_v2_event("OPTIONS", "/v1/query", headers={"Origin": "https://evil.example.com"})
+    )
+    assert opt_evil["statusCode"] == 204
+    assert "Access-Control-Allow-Origin" not in opt_evil["headers"]
+    assert opt_evil["headers"]["Vary"] == "Origin"
+
+    opt_absent = serve_api.handler(_http_v2_event("OPTIONS", "/v1/query"))
+    assert "Access-Control-Allow-Origin" not in opt_absent["headers"]
+    assert opt_absent["headers"]["Vary"] == "Origin"
+
+    post_resp = serve_api.handler(
+        _http_v2_event("POST", "/v1/query", headers={"Origin": "https://zameentime.amplify.app"})
+    )
     assert post_resp["statusCode"] == 405
     assert json.loads(post_resp["body"])["error"] == "METHOD_NOT_ALLOWED"
-    assert post_resp["headers"]["Access-Control-Allow-Origin"] == "*"
+    assert post_resp["headers"]["Access-Control-Allow-Origin"] == "https://zameentime.amplify.app"
+    assert post_resp["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert post_resp["headers"]["Cache-Control"] == "no-store"
 
     not_found = serve_api.handler(_http_v2_event("GET", "/v1/does-not-exist"))
     assert not_found["statusCode"] == 404
     assert json.loads(not_found["body"])["error"] == "NOT_FOUND"
+    assert not_found["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert not_found["headers"]["Cache-Control"] == "no-store"
 
     bad_city = serve_api.handler(_http_v2_event("GET", "/v1/atlas", {"city": "mumbai"}))
     assert bad_city["statusCode"] == 400
     assert json.loads(bad_city["body"])["error"] == "UNSUPPORTED_CITY"
+
+    xss_city = serve_api.handler(
+        _http_v2_event(
+            "GET",
+            "/v1/query",
+            {"city": "<script>alert(1)</script>", "lat": "12.9369", "lon": "77.6685"},
+            headers={"Origin": "https://evil.example.com"},
+        )
+    )
+    assert xss_city["statusCode"] == 400
+    assert json.loads(xss_city["body"])["error"] == "UNSUPPORTED_CITY"
+    assert "<script>" not in xss_city["body"]
+    assert "alert(1)" not in xss_city["body"]
+    assert "Access-Control-Allow-Origin" not in xss_city["headers"]
+    assert xss_city["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert xss_city["headers"]["Cache-Control"] == "no-store"
 
 
 def test_health_endpoint_with_and_without_active_run(
@@ -398,10 +444,19 @@ def test_atlas_endpoint_sigv4_presigned_urls_and_s3_summary_fallback(
         embed_summary_in_active=False,
     )
 
-    resp = serve_api.handler(_http_v2_event("GET", "/v1/atlas", {"city": "bengaluru"}))
+    resp = serve_api.handler(
+        _http_v2_event(
+            "GET",
+            "/v1/atlas",
+            {"city": "bengaluru"},
+            headers={"Origin": "https://zameentime.amplify.app"},
+        )
+    )
     assert resp["statusCode"] == 200
     assert resp["headers"]["Content-Type"] == "application/json"
-    assert resp["headers"]["Access-Control-Allow-Origin"] == "*"
+    assert resp["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert resp["headers"]["Access-Control-Allow-Origin"] == "https://zameentime.amplify.app"
+    assert resp["headers"]["Vary"] == "Origin"
 
     body = json.loads(resp["body"])
     assert body["city"] == "bengaluru"
@@ -640,12 +695,18 @@ def test_query_out_of_bounds_and_invalid_coordinates(
         {"lat": "nan", "lon": "77.6500"},
         {"lat": "inf", "lon": "77.6500"},
         {"lat": "not-a-number", "lon": "77.6500"},
+        {"lat": "<script>alert(1)</script>", "lon": "77.6500"},
+        {"lat": "12.9500", "lon": "<script>alert(1)</script>"},
         {},
     ]
     for params in outside_cases:
         resp = serve_api.handler(_http_v2_event("GET", "/v1/query", params))
         assert resp["statusCode"] == 400
-        assert resp["headers"]["Access-Control-Allow-Origin"] == "*"
+        assert "Access-Control-Allow-Origin" not in resp["headers"]
+        assert resp["headers"]["Vary"] == "Origin"
+        assert resp["headers"]["X-Content-Type-Options"] == "nosniff"
+        assert resp["headers"]["Cache-Control"] == "no-store"
+        assert "<script>" not in resp["body"]
         body = json.loads(resp["body"])
         assert body["error"] == "OUT_OF_BOUNDS"
         assert body["bounds"]["min_lon"] == BENGALURU_BBOX[0]
@@ -830,8 +891,18 @@ def test_sam_template_least_privilege_iam_and_dockerfile_gate() -> None:
 
     assert "AtlasHttpApi:" in template_text
     assert "Type: AWS::Serverless::HttpApi" in template_text
-    assert "AllowHeaders:" in template_text
-    assert "Authorization" in template_text
+    http_api_match = re.search(
+        r"(?ms)^  AtlasHttpApi:\n(.*?)^  ExplainFunction:\n", template_text
+    )
+    assert http_api_match is not None
+    http_api_block = http_api_match.group(1)
+    assert "https://zameentime.amplify.app" in http_api_block
+    assert "http://localhost:5173" in http_api_block
+    assert "http://127.0.0.1:5173" in http_api_block
+    assert "*" not in http_api_block
+    assert "AllowHeaders:" in http_api_block
+    assert "content-type" in http_api_block
+    assert "Authorization" not in http_api_block
     assert "ApiBaseUrl:" in template_text
 
 

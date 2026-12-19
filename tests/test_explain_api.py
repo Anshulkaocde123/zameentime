@@ -178,11 +178,12 @@ def _http_v2_post(
     *,
     method: str = "POST",
     b64: bool = False,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     raw_body = body if isinstance(body, str) else json.dumps(body)
     if b64:
         raw_body = base64.b64encode(raw_body.encode("utf-8")).decode("ascii")
-    return {
+    event: dict[str, Any] = {
         "version": "2.0",
         "routeKey": f"{method} {path}",
         "rawPath": path,
@@ -193,6 +194,9 @@ def _http_v2_post(
             "http": {"method": method, "path": path},
         },
     }
+    if headers is not None:
+        event["headers"] = headers
+    return event
 
 
 def _build_test_cog(out_path: Path) -> tuple[Path, tuple[int, int]]:
@@ -299,34 +303,84 @@ def test_explain_cors_method_and_validation_errors(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(explain_api, "get_s3_client", lambda: fake_s3)
     monkeypatch.setattr(explain_api, "get_dynamodb_resource", lambda: fake_ddb)
 
-    opt = explain_api.handler(_http_v2_post("/v1/explain", "", method="OPTIONS"))
-    assert opt["statusCode"] == 204
-    assert opt["headers"]["Access-Control-Allow-Origin"] == "*"
-    assert opt["headers"]["Access-Control-Allow-Methods"] == "GET, POST, OPTIONS"
-    assert opt["headers"]["Access-Control-Allow-Headers"] == "Content-Type"
+    opt_allowed = explain_api.handler(
+        _http_v2_post(
+            "/v1/explain",
+            "",
+            method="OPTIONS",
+            headers={"Origin": "https://zameentime.amplify.app"},
+        )
+    )
+    assert opt_allowed["statusCode"] == 204
+    assert opt_allowed["headers"]["Access-Control-Allow-Origin"] == "https://zameentime.amplify.app"
+    assert opt_allowed["headers"]["Vary"] == "Origin"
+    assert opt_allowed["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert opt_allowed["headers"]["Access-Control-Allow-Methods"] == "GET, POST, OPTIONS"
+    assert opt_allowed["headers"]["Access-Control-Allow-Headers"] == "Content-Type"
+
+    opt_evil = explain_api.handler(
+        _http_v2_post(
+            "/v1/explain",
+            "",
+            method="OPTIONS",
+            headers={"Origin": "https://evil.example.com"},
+        )
+    )
+    assert opt_evil["statusCode"] == 204
+    assert "Access-Control-Allow-Origin" not in opt_evil["headers"]
+    assert opt_evil["headers"]["Vary"] == "Origin"
 
     get_resp = explain_api.handler(_http_v2_post("/v1/explain", "", method="GET"))
     assert get_resp["statusCode"] == 405
     assert json.loads(get_resp["body"])["error"] == "METHOD_NOT_ALLOWED"
+    assert get_resp["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert get_resp["headers"]["Cache-Control"] == "no-store"
 
-    # Invalid language
+    # Invalid language (must not echo raw XSS input)
     bad_lang = explain_api.handler(
-        _http_v2_post("/v1/explain", {"lat": 12.9369, "lon": 77.6685, "lang": "fr"})
+        _http_v2_post(
+            "/v1/explain",
+            {"lat": 12.9369, "lon": 77.6685, "lang": "<script>alert(1)</script>"},
+            headers={"Origin": "https://zameentime.amplify.app"},
+        )
     )
     assert bad_lang["statusCode"] == 400
     assert json.loads(bad_lang["body"])["error"] == "INVALID_LANGUAGE"
-    assert bad_lang["headers"]["Access-Control-Allow-Origin"] == "*"
+    assert "<script>" not in bad_lang["body"]
+    assert "alert(1)" not in bad_lang["body"]
+    assert bad_lang["headers"]["Access-Control-Allow-Origin"] == "https://zameentime.amplify.app"
+    assert bad_lang["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert bad_lang["headers"]["Cache-Control"] == "no-store"
 
-    # Out of bounds & invalid coordinates
+    # Invalid city XSS payload
+    bad_city = explain_api.handler(
+        _http_v2_post(
+            "/v1/explain",
+            {"lat": 12.9369, "lon": 77.6685, "city": "<script>alert(1)</script>"},
+            headers={"Origin": "https://evil.example.com"},
+        )
+    )
+    assert bad_city["statusCode"] == 400
+    assert json.loads(bad_city["body"])["error"] == "UNSUPPORTED_CITY"
+    assert "<script>" not in bad_city["body"]
+    assert "alert(1)" not in bad_city["body"]
+    assert "Access-Control-Allow-Origin" not in bad_city["headers"]
+
+    # Out of bounds & invalid coordinates (including XSS payloads)
     for payload in (
         {"lat": 12.50, "lon": 77.66, "lang": "en"},
         {"lat": 13.30, "lon": 77.66, "lang": "hi"},
         {"lat": 12.95, "lon": 78.20},
         {"lat": "nan", "lon": 77.66},
+        {"lat": "<script>alert(1)</script>", "lon": 77.66},
+        {"lat": 12.95, "lon": "<script>alert(1)</script>"},
         {"lon": 77.66},
     ):
         oob = explain_api.handler(_http_v2_post("/v1/explain", payload))
         assert oob["statusCode"] == 400
+        assert "<script>" not in oob["body"]
+        assert oob["headers"]["X-Content-Type-Options"] == "nosniff"
+        assert oob["headers"]["Cache-Control"] == "no-store"
         body = json.loads(oob["body"])
         assert body["error"] == "OUT_OF_BOUNDS"
         assert body["bounds"]["min_lon"] == BENGALURU_BBOX[0]
@@ -335,6 +389,8 @@ def test_explain_cors_method_and_validation_errors(monkeypatch: pytest.MonkeyPat
     bad_json = explain_api.handler(_http_v2_post("/v1/explain", "{bad-json"))
     assert bad_json["statusCode"] == 400
     assert json.loads(bad_json["body"])["error"] == "INVALID_REQUEST"
+    assert bad_json["headers"]["X-Content-Type-Options"] == "nosniff"
+    assert bad_json["headers"]["Cache-Control"] == "no-store"
 
 
 def test_explain_en_and_hi_bedrock_polly_and_s3_memoization_cache(
@@ -459,6 +515,10 @@ def test_explain_en_and_hi_bedrock_polly_and_s3_memoization_cache(
     assert br_call["inferenceConfig"] == {"temperature": 0.2, "maxTokens": 450}
     br_payload = json.loads(br_call["messages"][0]["content"][0]["text"])
     assert br_payload["target_language"] == "en"
+    assert br_payload["trend_code"] == "OPTICAL_MASKED_VARIABLE"
+    assert br_payload["telemetry"]["location"]["label"] == "Bellandur Lake"
+    assert "coordinates" not in br_payload["telemetry"]
+    assert "pixel_row" not in json.dumps(br_payload["telemetry"])
     assert br_payload["telemetry"]["monsoon"]["frequency_pct"] == 25.0
     assert br_payload["telemetry"]["monsoon"]["water_passes"] == 7
     assert br_payload["telemetry"]["monsoon"]["valid_passes"] == 28
@@ -475,8 +535,8 @@ def test_explain_en_and_hi_bedrock_polly_and_s3_memoization_cache(
     }
 
     blk_r, blk_c = b_r // 3, b_c // 3
-    en_json_key = f"runs/{run_id}/briefs/b{blk_r}_{blk_c}_en.json"
-    en_mp3_key = f"runs/{run_id}/briefs/b{blk_r}_{blk_c}_en.mp3"
+    en_json_key = f"runs/{run_id}/briefs/v2_b{blk_r}_{blk_c}_en.json"
+    en_mp3_key = f"runs/{run_id}/briefs/v2_b{blk_r}_{blk_c}_en.mp3"
     assert ("test-atlas-bucket", en_json_key) in fake_s3.objects
     assert ("test-atlas-bucket", en_mp3_key) in fake_s3.objects
     assert fake_s3.object_meta[("test-atlas-bucket", en_mp3_key)] == {
@@ -525,11 +585,11 @@ def test_explain_en_and_hi_bedrock_polly_and_s3_memoization_cache(
     assert fake_polly.calls[1]["Engine"] == "neural"
     assert (
         "test-atlas-bucket",
-        f"runs/{run_id}/briefs/b{blk_r}_{blk_c}_hi.json",
+        f"runs/{run_id}/briefs/v2_b{blk_r}_{blk_c}_hi.json",
     ) in fake_s3.objects
     assert (
         "test-atlas-bucket",
-        f"runs/{run_id}/briefs/b{blk_r}_{blk_c}_hi.mp3",
+        f"runs/{run_id}/briefs/v2_b{blk_r}_{blk_c}_hi.mp3",
     ) in fake_s3.objects
 
 
@@ -581,8 +641,8 @@ def test_explain_60m_block_memoization_shares_cache_across_adjacent_pixels(
     assert b1["pixel_row"] == 688
     assert b1["pixel_col"] == 488
     assert b1["telemetry"]["cache_hit"] is False
-    assert ("test-atlas-bucket", f"runs/{run_id}/briefs/b229_162_en.json") in fake_s3.objects
-    assert ("test-atlas-bucket", f"runs/{run_id}/briefs/b229_162_en.mp3") in fake_s3.objects
+    assert ("test-atlas-bucket", f"runs/{run_id}/briefs/v2_b229_162_en.json") in fake_s3.objects
+    assert ("test-atlas-bucket", f"runs/{run_id}/briefs/v2_b229_162_en.mp3") in fake_s3.objects
 
     # Adjacent 20m pixel (689, 487) lies in the same 3x3 block (229, 162) -> cache HIT
     lat2, lon2 = BENGALURU_GRID.rowcol_to_latlon(689, 487)
@@ -731,3 +791,183 @@ def test_sam_template_explain_iam_and_serve_isolation() -> None:
     serve_block = serve_match.group(1)
     for forbidden in ("PutObject", "bedrock", "polly", "Bedrock", "Polly"):
         assert forbidden not in serve_block
+
+
+def test_explain_deterministic_trend_classification() -> None:
+    # Ulsoor Lake: 100%, 100%, 100%, 100% -> FLAT_PERMANENT
+    ulsoor_code, ulsoor_rule = explain_api.classify_trend(
+        {
+            "monsoon_valid_count": 26,
+            "monsoon_freq": 1.0,
+            "yearly_monsoon": {
+                "2023": {"water": 6, "valid": 6, "freq": 1.0},
+                "2024": {"water": 7, "valid": 7, "freq": 1.0},
+                "2025": {"water": 4, "valid": 4, "freq": 1.0},
+                "2026": {"water": 9, "valid": 9, "freq": 1.0},
+            },
+        }
+    )
+    assert ulsoor_code == "FLAT_PERMANENT"
+    assert "STRICTLY FORBIDDEN" in ulsoor_rule
+    assert "increasing trend" in ulsoor_rule
+
+    # Indiranagar: 0%, 20%, 0%, 0% (1/19 = 5.3%) -> ISOLATED_SPIKE_DRY
+    indira_code, indira_rule = explain_api.classify_trend(
+        {
+            "monsoon_valid_count": 19,
+            "monsoon_freq": 0.0526,
+            "yearly_monsoon": {
+                "2023": {"water": 0, "valid": 5, "freq": 0.0},
+                "2024": {"water": 1, "valid": 5, "freq": 0.2},
+                "2025": {"water": 0, "valid": 3, "freq": 0.0},
+                "2026": {"water": 0, "valid": 6, "freq": 0.0},
+            },
+        }
+    )
+    assert indira_code == "ISOLATED_SPIKE_DRY"
+    assert "STRICTLY FORBIDDEN" in indira_rule
+
+    # Bellandur: 62.5%, 0%, 50%, 0% (28 valid passes) -> OPTICAL_MASKED_VARIABLE
+    bellandur_code, bellandur_rule = explain_api.classify_trend(
+        {
+            "monsoon_valid_count": 28,
+            "monsoon_freq": 0.25,
+            "yearly_monsoon": {
+                "2023": {"water": 5, "valid": 8, "freq": 0.625},
+                "2024": {"water": 0, "valid": 7, "freq": 0.0},
+                "2025": {"water": 2, "valid": 4, "freq": 0.5},
+                "2026": {"water": 0, "valid": 9, "freq": 0.0},
+            },
+        }
+    )
+    assert bellandur_code == "OPTICAL_MASKED_VARIABLE"
+    assert "hyacinth" in bellandur_rule.lower()
+    assert "do NOT claim a steady linear increase" in bellandur_rule
+
+    # Varthur: 14.3%, 12.5%, 40%, 60% -> UPWARD_SURGE (latest 2-yr avg exceeds first 2-yr by >=0.15)
+    varthur_code, _ = explain_api.classify_trend(
+        {
+            "monsoon_valid_count": 30,
+            "monsoon_freq": 0.3333,
+            "yearly_monsoon": {
+                "2023": {"water": 1, "valid": 7, "freq": 0.1429},
+                "2024": {"water": 1, "valid": 8, "freq": 0.125},
+                "2025": {"water": 2, "valid": 5, "freq": 0.4},
+                "2026": {"water": 6, "valid": 10, "freq": 0.6},
+            },
+        }
+    )
+    assert varthur_code == "UPWARD_SURGE"
+
+    # Drop back to 0% must NOT classify as UPWARD_SURGE even if averages differ by >=0.15
+    rebound_code, _ = explain_api.classify_trend(
+        {
+            "monsoon_valid_count": 8,
+            "monsoon_freq": 0.375,
+            "yearly_monsoon": {
+                "2023": {"water": 0, "valid": 2, "freq": 0.0},
+                "2024": {"water": 0, "valid": 2, "freq": 0.0},
+                "2025": {"water": 2, "valid": 2, "freq": 1.0},
+                "2026": {"water": 0, "valid": 2, "freq": 0.0},
+            },
+        }
+    )
+    assert rebound_code == "SEASONAL_FLUCTUATION"
+
+    # Consistently dry -> STABLE_DRY
+    dry_code, _ = explain_api.classify_trend(
+        {
+            "monsoon_valid_count": 20,
+            "monsoon_freq": 0.0,
+            "yearly_monsoon": {
+                "2023": {"water": 0, "valid": 5, "freq": 0.0},
+                "2024": {"water": 0, "valid": 5, "freq": 0.0},
+                "2025": {"water": 0, "valid": 5, "freq": 0.0},
+                "2026": {"water": 0, "valid": 5, "freq": 0.0},
+            },
+        }
+    )
+    assert dry_code == "STABLE_DRY"
+
+
+def test_explain_v2_cache_keys_rounded_hotspot_distance_and_hindi_normalization() -> None:
+    json_key, mp3_key = explain_api.build_brief_cache_keys("run-xyz", 688, 488, "hi")
+    assert json_key == "runs/run-xyz/briefs/v2_b229_162_hi.json"
+    assert mp3_key == "runs/run-xyz/briefs/v2_b229_162_hi.mp3"
+
+    # Nearest landmark within 1.5 km vs fallback > 1.5 km
+    label_near, dist_near = explain_api.resolve_nearest_landmark(12.9482, 77.7418)
+    assert label_near == "Varthur Lake"
+    assert dist_near == 0.0
+    label_far, dist_far = explain_api.resolve_nearest_landmark(13.005, 77.590)
+    assert label_far == "Bengaluru 20m Plot"
+    assert dist_far is None
+
+    # Grounded telemetry rounds hotspot distance to 2 decimals (0.3775 -> 0.38)
+    sample_pixel = {
+        "city": "bengaluru",
+        "lat": 12.9482,
+        "lon": 77.7418,
+        "pixel_lat": 12.9482,
+        "pixel_lon": 77.7418,
+        "monsoon_water_count": 10,
+        "monsoon_valid_count": 30,
+        "monsoon_freq": 0.3333,
+        "monsoon_wilson_ci": [0.19, 0.51],
+        "dry_water_count": 4,
+        "dry_valid_count": 22,
+        "dry_freq": 0.1818,
+        "dry_wilson_ci": [0.07, 0.39],
+        "seasonal_delta": 0.1515,
+        "yearly_monsoon": {
+            "2023": {"water": 1, "valid": 7, "freq": 0.1429},
+            "2024": {"water": 1, "valid": 8, "freq": 0.125},
+            "2025": {"water": 2, "valid": 5, "freq": 0.4},
+            "2026": {"water": 6, "valid": 10, "freq": 0.6},
+        },
+        "neighborhood_60m_mean_monsoon_freq": 0.356,
+        "confidence_tier": "HIGH",
+        "risk_class": "MODERATE_SEASONAL_WATER",
+        "nearest_hotspot": {
+            "id": "hotspot-12",
+            "distance_km": 0.3775,
+            "area_hectares": 1.8,
+        },
+        "telemetry": {
+            "active_run_id": "run-xyz",
+            "pixel_row": 621,
+            "pixel_col": 885,
+        },
+    }
+    grounded = explain_api._build_grounded_telemetry(sample_pixel)
+    assert grounded["nearest_hotspot"]["distance_km"] == 0.38
+    assert grounded["nearest_hotspot"]["distance_km_label"] == "0.38 km"
+    assert grounded["nearest_hotspot"]["within_1km"] is True
+    assert "0.3775" not in json.dumps(grounded)
+    assert grounded["location"]["label"] == "Varthur Lake"
+
+    # Hindi invocation standardizes accidental "मॉनसून" -> "मानसून"
+    fake_bedrock = _FakeBedrockClient(
+        {
+            "hi": json.dumps(
+                {
+                    "headline": "वर्तूर झील के पास मॉनसून जलभराव संकेत",
+                    "summary": "सर्दियों में 18.2% और मॉनसून में 33.3% जल उपस्थिति दर्ज हुई।",
+                    "key_drivers": ["मॉनसून औसत 33.3% बनाम शुष्क 18.2%"],
+                    "recommendation": "मॉनसून से पहले नाले की डीसिल्टिंग जांच करें।",
+                    "spoken_script": "वर्तूर झील क्षेत्र में मॉनसून जल संकेत 33 प्रतिशत रहा।",
+                },
+                ensure_ascii=False,
+            )
+        }
+    )
+    brief_hi, _ = explain_api._invoke_bedrock_brief(
+        fake_bedrock, "us.amazon.nova-lite-v1:0", "hi", sample_pixel
+    )
+    serialized = json.dumps(brief_hi, ensure_ascii=False)
+    assert "मॉनसून" not in serialized
+    assert "मानसून" in brief_hi["headline"]
+    assert "मानसून" in brief_hi["summary"]
+    assert "मानसून" in brief_hi["key_drivers"][0]
+    assert "मानसून" in brief_hi["recommendation"]
+    assert "मानसून" in brief_hi["spoken_script"]

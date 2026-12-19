@@ -10,12 +10,14 @@ import rasterio
 from backend.core.config import CALIBRATION_POINTS
 from backend.lambdas._aws import require_env
 from backend.lambdas._query_core import (
+    ALLOWED_ORIGINS,
     HYDROLOGICAL_YEARS,
     MVCC_TTL_SECONDS,
     OVERLAY_NAMES,
     PRESIGNED_URL_TTL_SECONDS,
     SUPPORTED_CITIES,
     QueryCoreError,
+    build_cors_headers,
     classify_confidence_tier,
     classify_risk,
     clear_caches,
@@ -31,11 +33,12 @@ from backend.lambdas._query_core import (
     load_full_summary,
     options_response,
     query_pixel_telemetry,
+    validate_city,
     validate_coordinates,
 )
 
 __all__ = [
-    "CORS_HEADERS",
+    "ALLOWED_ORIGINS",
     "DEFAULT_CONCURRENCY",
     "HYDROLOGICAL_YEARS",
     "MVCC_TTL_SECONDS",
@@ -56,16 +59,6 @@ __all__ = [
 DEFAULT_CONCURRENCY: int = 50
 OVERLAY_PRESIGNED_URL_TTL_SECONDS: int = 21600
 
-CORS_HEADERS: dict[str, str] = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
-}
-
-
-def _json_response(status_code: int, payload: Any) -> dict[str, Any]:
-    return json_response(status_code, payload, CORS_HEADERS)
-
 
 def _extract_query_params(event: dict[str, Any]) -> dict[str, str]:
     qsp = event.get("queryStringParameters")
@@ -79,13 +72,13 @@ def _extract_query_params(event: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
-def _handle_health(city: str) -> dict[str, Any]:
+def _handle_health(city: str, cors_headers: dict[str, str]) -> dict[str, Any]:
     table_name = require_env("ATLAS_TABLE")
     active_item, _ = get_active_snapshot(
         city, table_name, ddb_resource=get_dynamodb_resource()
     )
     active_run_id = active_item.get("active_run_id") if active_item else None
-    return _json_response(
+    return json_response(
         200,
         {
             "status": "ok",
@@ -93,10 +86,15 @@ def _handle_health(city: str) -> dict[str, Any]:
             "active_run_id": active_run_id,
             "city": city,
         },
+        cors_headers,
     )
 
 
-def _handle_atlas(city: str, t_start: float) -> dict[str, Any]:
+def _handle_atlas(
+    city: str,
+    t_start: float,
+    cors_headers: dict[str, str],
+) -> dict[str, Any]:
     bucket = require_env("ATLAS_BUCKET")
     table_name = require_env("ATLAS_TABLE")
     s3 = get_s3_client()
@@ -104,7 +102,7 @@ def _handle_atlas(city: str, t_start: float) -> dict[str, Any]:
 
     active_item, _ = get_active_snapshot(city, table_name, ddb_resource=ddb)
     if active_item is None or not active_item.get("active_run_id"):
-        return _json_response(404, {"error": "NO_ACTIVE_RUN", "city": city})
+        return json_response(404, {"error": "NO_ACTIVE_RUN", "city": city}, cors_headers)
 
     active_run_id = str(active_item["active_run_id"])
     summary = load_full_summary(bucket, active_run_id, active_item, s3_client=s3)
@@ -139,7 +137,7 @@ def _handle_atlas(city: str, t_start: float) -> dict[str, Any]:
     updated_at = active_item.get("updated_at") or summary.get("generated_at")
     serve_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
 
-    return _json_response(
+    return json_response(
         200,
         {
             "city": city,
@@ -153,10 +151,16 @@ def _handle_atlas(city: str, t_start: float) -> dict[str, Any]:
             "calibration_points": calibration_points,
             "serve_ms": serve_ms,
         },
+        cors_headers,
     )
 
 
-def _handle_query(city: str, params: dict[str, str], t_start: float) -> dict[str, Any]:
+def _handle_query(
+    city: str,
+    params: dict[str, str],
+    t_start: float,
+    cors_headers: dict[str, str],
+) -> dict[str, Any]:
     try:
         lat, lon, _, _ = validate_coordinates(
             params.get("lat"),
@@ -172,9 +176,9 @@ def _handle_query(city: str, params: dict[str, str], t_start: float) -> dict[str
             t_start=t_start,
         )
     except QueryCoreError as exc:
-        return _json_response(exc.status_code, exc.payload)
+        return json_response(exc.status_code, exc.payload, cors_headers)
 
-    return _json_response(200, payload)
+    return json_response(200, payload, cors_headers)
 
 
 def _int_stat(source: dict[str, Any], key: str, default: int = 0) -> int:
@@ -191,7 +195,11 @@ def _float_stat(source: dict[str, Any], key: str, default: float = 0.0) -> float
     return float(val)
 
 
-def _handle_runs(city: str, t_start: float) -> dict[str, Any]:
+def _handle_runs(
+    city: str,
+    t_start: float,
+    cors_headers: dict[str, str],
+) -> dict[str, Any]:
     bucket = require_env("ATLAS_BUCKET")
     table_name = require_env("ATLAS_TABLE")
     s3 = get_s3_client()
@@ -199,14 +207,16 @@ def _handle_runs(city: str, t_start: float) -> dict[str, Any]:
 
     active_item, _ = get_active_snapshot(city, table_name, ddb_resource=ddb)
     if active_item is None or not active_item.get("active_run_id"):
-        return _json_response(404, {"error": "NO_ACTIVE_RUN", "city": city})
+        return json_response(404, {"error": "NO_ACTIVE_RUN", "city": city}, cors_headers)
 
     active_run_id = str(active_item["active_run_id"])
     meta = ddb_get_item(table_name, f"RUN#{active_run_id}", "META", ddb_resource=ddb)
     summary = load_full_summary(bucket, active_run_id, active_item, s3_client=s3)
 
     if meta is None and not summary:
-        return _json_response(404, {"error": "RUN_NOT_FOUND", "run_id": active_run_id})
+        return json_response(
+            404, {"error": "RUN_NOT_FOUND", "run_id": active_run_id}, cors_headers
+        )
 
     meta_payload = (
         meta
@@ -246,7 +256,7 @@ def _handle_runs(city: str, t_start: float) -> dict[str, Any]:
     }
 
     serve_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
-    return _json_response(
+    return json_response(
         200,
         {
             "city": city,
@@ -256,6 +266,7 @@ def _handle_runs(city: str, t_start: float) -> dict[str, Any]:
             "telemetry": telemetry,
             "serve_ms": serve_ms,
         },
+        cors_headers,
     )
 
 
@@ -263,33 +274,36 @@ def handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """API Gateway HTTP API v2 router for the ZameenTime Water Atlas Serve Plane."""
     t_start = time.perf_counter()
     safe_event = event or {}
+    cors_headers = build_cors_headers(safe_event, allow_methods="GET, OPTIONS")
     method, path = extract_method_and_path(safe_event)
 
     if method == "OPTIONS":
-        return options_response(CORS_HEADERS)
+        return options_response(cors_headers)
 
     if method != "GET":
-        return _json_response(405, {"error": "METHOD_NOT_ALLOWED", "method": method})
-
-    params = _extract_query_params(safe_event)
-    city = str(params.get("city") or "bengaluru").strip().lower()
-    if city not in SUPPORTED_CITIES:
-        return _json_response(
-            400,
-            {
-                "error": "UNSUPPORTED_CITY",
-                "city": city,
-                "supported_cities": sorted(SUPPORTED_CITIES),
-            },
+        return json_response(
+            405,
+            {"error": "METHOD_NOT_ALLOWED", "message": "HTTP method is not allowed."},
+            cors_headers,
         )
 
-    if path == "/v1/health":
-        return _handle_health(city)
-    if path == "/v1/atlas":
-        return _handle_atlas(city, t_start)
-    if path == "/v1/query":
-        return _handle_query(city, params, t_start)
-    if path == "/v1/runs":
-        return _handle_runs(city, t_start)
+    params = _extract_query_params(safe_event)
+    try:
+        city = validate_city(params.get("city"))
+    except QueryCoreError as exc:
+        return json_response(exc.status_code, exc.payload, cors_headers)
 
-    return _json_response(404, {"error": "NOT_FOUND", "path": path})
+    if path == "/v1/health":
+        return _handle_health(city, cors_headers)
+    if path == "/v1/atlas":
+        return _handle_atlas(city, t_start, cors_headers)
+    if path == "/v1/query":
+        return _handle_query(city, params, t_start, cors_headers)
+    if path == "/v1/runs":
+        return _handle_runs(city, t_start, cors_headers)
+
+    return json_response(
+        404,
+        {"error": "NOT_FOUND", "message": "Requested endpoint was not found."},
+        cors_headers,
+    )

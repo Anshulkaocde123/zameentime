@@ -314,14 +314,15 @@ Resources:
     Properties:
       CorsConfiguration:
         AllowOrigins:
-          - "*"
+          - https://zameentime.amplify.app
+          - http://localhost:5173
+          - http://127.0.0.1:5173
         AllowMethods:
           - GET
           - POST
           - OPTIONS
         AllowHeaders:
-          - Content-Type
-          - Authorization
+          - content-type
       DefaultRouteSettings:
         ThrottlingBurstLimit: 25
         ThrottlingRateLimit: 10
