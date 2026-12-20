@@ -29,8 +29,18 @@ import {
   buildPlotPermalink,
   parseInitialUrlState,
 } from "./utils/format";
+import {
+  ACTIVE_PILL_STYLE,
+  GLASS_PANEL_BASE,
+  GLASS_PANEL_SURFACE,
+  GLASS_POPOVER_SURFACE,
+  INACTIVE_PILL_STYLE,
+  INACTIVE_SEGMENT_STYLE,
+  TACTILE_BTN,
+} from "./utils/uiStyles";
 
 const BELLANDUR_DEFAULT = DEFAULT_CALIBRATION_PRESETS[1]; // 12.9369, 77.6685
+const PRESET_MATCH_TOLERANCE_DEG = 0.005;
 
 function getIsDesktopViewport(): boolean {
   if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
@@ -45,6 +55,7 @@ interface StarterStoryChip {
   lat: number;
   lon: number;
   dotClass: string;
+  dotRingClass: string;
 }
 
 const STARTER_STORY_CHIPS: StarterStoryChip[] = [
@@ -54,6 +65,7 @@ const STARTER_STORY_CHIPS: StarterStoryChip[] = [
     lat: 12.9369,
     lon: 77.6685,
     dotClass: "bg-rose-400",
+    dotRingClass: "ring-2 ring-rose-400/35",
   },
   {
     key: "ulsoor",
@@ -61,6 +73,7 @@ const STARTER_STORY_CHIPS: StarterStoryChip[] = [
     lat: 12.9818,
     lon: 77.6203,
     dotClass: "bg-blue-400",
+    dotRingClass: "ring-2 ring-blue-400/35",
   },
   {
     key: "indiranagar",
@@ -68,6 +81,7 @@ const STARTER_STORY_CHIPS: StarterStoryChip[] = [
     lat: 12.9784,
     lon: 77.6408,
     dotClass: "bg-emerald-400",
+    dotRingClass: "ring-2 ring-emerald-400/35",
   },
 ];
 
@@ -301,6 +315,19 @@ export function App() {
     [runPixelQuery],
   );
 
+  const activeStarterChipKey = useMemo(() => {
+    const target =
+      pinCoords ??
+      (queryResult ? { lat: queryResult.lat, lon: queryResult.lon } : null);
+    if (!target) return selectedChipKey;
+    const matched = STARTER_STORY_CHIPS.find(
+      (chip) =>
+        Math.abs(target.lat - chip.lat) <= PRESET_MATCH_TOLERANCE_DEG &&
+        Math.abs(target.lon - chip.lon) <= PRESET_MATCH_TOLERANCE_DEG,
+    );
+    return matched ? matched.key : null;
+  }, [pinCoords, queryResult, selectedChipKey]);
+
   const handleSelectHotspot = useCallback(
     (hs: Hotspot) => {
       handleSelectHotspotCoords(hs.centroid_lat, hs.centroid_lon, hs.id);
@@ -315,33 +342,35 @@ export function App() {
         {/* Top-Left Floating Command Card (includes AWS X-Ray inline on <768px) */}
         <section
           aria-label="ZameenTime search and starter locations"
-          className="pointer-events-auto relative rounded-xl border border-white/[0.09] bg-[#12151A]/92 p-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.45)] lg:fixed lg:left-4 lg:top-4 lg:z-30 lg:w-[348px] lg:p-3"
+          className={`pointer-events-auto relative rounded-2xl p-2.5 lg:fixed lg:left-4 lg:top-4 lg:z-30 lg:w-[348px] lg:p-3 ${GLASS_PANEL_BASE}`}
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10 rounded-xl backdrop-blur-md"
+            className="pointer-events-none absolute inset-0 -z-10 rounded-2xl backdrop-blur-md"
           />
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 md:flex md:items-baseline md:gap-2">
-              <h1 className="font-heading text-sm font-bold tracking-tight text-[#F3F4F6]">
-                ZameenTime
-              </h1>
-              <span className="block truncate text-[11px] font-medium text-[#9CA3AF] md:text-xs">
-                Bengaluru Winter Flood Check
-              </span>
-            </div>
+            <h1 className="font-heading text-sm font-bold tracking-tight text-[#F3F4F6]">
+              ZameenTime
+            </h1>
 
             <button
               type="button"
               onClick={() => setXrayOpen(true)}
-              className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#1A1F27] px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-[#F3F4F6] transition hover:border-white/25 hover:bg-[#222832] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:fixed md:right-4 md:top-4 md:z-30 md:gap-2 md:bg-[#12151A]/92 md:px-3 md:py-1.5 md:text-xs md:shadow-[0_8px_24px_rgba(0,0,0,0.45)] md:backdrop-blur-md md:hover:bg-[#1A1F27]"
+              className={`flex shrink-0 items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#1A1F27] px-2.5 py-1 font-mono text-[11px] font-medium tabular-nums text-[#F3F4F6] hover:border-white/[0.18] hover:bg-[#222832] md:fixed md:right-4 md:top-4 md:z-30 md:gap-2 md:bg-[#12151A]/92 md:px-3 md:py-1.5 md:text-xs md:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_24px_rgba(0,0,0,0.45)] md:backdrop-blur-md md:hover:bg-[#1A1F27] ${TACTILE_BTN}`}
             >
-              <Cpu className="h-3.5 w-3.5 text-[#9CA3AF]" />
+              <Cpu
+                className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>
                 {atlas ? `AWS X-Ray · ${atlas.serve_ms.toFixed(1)}ms` : "AWS X-Ray"}
               </span>
             </button>
           </div>
+          <p className="mt-0.5 text-[10.5px] font-medium tracking-tight text-[#9CA3AF] md:text-[11px]">
+            December Dry-Baseline Check · 2023–2026 Sentinel-2 (20m)
+          </p>
 
           <div className="mt-2 md:mt-2.5">
             <LocalitySearch onSelectLocation={handleSearchSelect} />
@@ -353,20 +382,24 @@ export function App() {
             aria-label="Starter Bengaluru locations"
           >
             {STARTER_STORY_CHIPS.map((chip) => {
-              const active = selectedChipKey === chip.key;
+              const active = activeStarterChipKey === chip.key;
               return (
                 <button
                   key={chip.key}
                   type="button"
                   onClick={() => handleSelectStarterChip(chip)}
                   aria-pressed={active}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-1 text-[10.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:px-2.5 md:text-[11px] ${
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-medium md:text-[11px] ${TACTILE_BTN} ${
                     active
-                      ? "border-white/30 bg-[#252B36] text-[#F3F4F6]"
-                      : "border-white/[0.09] bg-[#1A1F27] text-[#F3F4F6] hover:border-white/20 hover:bg-[#222832]"
+                      ? `${ACTIVE_PILL_STYLE} ring-1 ring-white/20`
+                      : INACTIVE_PILL_STYLE
                   }`}
                 >
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${chip.dotClass}`} />
+                  <span
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${chip.dotClass} ${
+                      active ? chip.dotRingClass : ""
+                    }`}
+                  />
                   <span>{chip.label}</span>
                 </button>
               );
@@ -377,19 +410,21 @@ export function App() {
         {/* Mode Switch (in flow below Search Card on <1024px; top-center on >=1024px) */}
         <nav
           aria-label="Map visualization mode"
-          className="pointer-events-auto flex self-start items-center rounded-full border border-white/[0.09] bg-[#12151A]/92 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md lg:fixed lg:left-1/2 lg:top-4 lg:z-30 lg:-translate-x-1/2"
+          className={`pointer-events-auto flex self-start items-center gap-1 rounded-full p-1 lg:fixed lg:left-1/2 lg:top-4 lg:z-30 lg:-translate-x-1/2 ${GLASS_PANEL_SURFACE}`}
         >
           <button
             type="button"
             onClick={() => handleChangeViewMode("heatmap")}
             aria-pressed={viewMode === "heatmap"}
-            className={`flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:px-3 md:py-1.5 md:text-xs ${
-              viewMode === "heatmap"
-                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
-                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+            className={`flex min-h-[40px] items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium md:min-h-0 md:text-xs ${TACTILE_BTN} ${
+              viewMode === "heatmap" ? ACTIVE_PILL_STYLE : INACTIVE_SEGMENT_STYLE
             }`}
           >
-            <Layers className="h-3.5 w-3.5" />
+            <Layers
+              className="h-3.5 w-3.5 shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <span>Flood Risk Map</span>
           </button>
 
@@ -397,13 +432,15 @@ export function App() {
             type="button"
             onClick={() => handleChangeViewMode("swipe")}
             aria-pressed={viewMode === "swipe"}
-            className={`flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:px-3 md:py-1.5 md:text-xs ${
-              viewMode === "swipe"
-                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
-                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+            className={`flex min-h-[40px] items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium md:min-h-0 md:text-xs ${TACTILE_BTN} ${
+              viewMode === "swipe" ? ACTIVE_PILL_STYLE : INACTIVE_SEGMENT_STYLE
             }`}
           >
-            <SplitSquareHorizontal className="h-3.5 w-3.5" />
+            <SplitSquareHorizontal
+              className="h-3.5 w-3.5 shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <span>Before / After Satellite</span>
           </button>
         </nav>
@@ -413,7 +450,7 @@ export function App() {
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-auto flex items-center justify-between gap-2 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-3 py-1 text-[11px] text-[#F3F4F6] shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md lg:fixed lg:left-1/2 lg:top-[68px] lg:z-30 lg:max-w-[calc(100vw-2rem)] lg:-translate-x-1/2 lg:whitespace-nowrap"
+            className={`pointer-events-auto flex items-center justify-between gap-2 rounded-full px-3 py-1 text-[11px] text-[#F3F4F6] lg:fixed lg:left-1/2 lg:top-[68px] lg:z-30 lg:max-w-[calc(100vw-2rem)] lg:-translate-x-1/2 lg:whitespace-nowrap ${GLASS_PANEL_SURFACE}`}
           >
             <span className="truncate">
               Click anywhere in Bengaluru or pick an area above to check 4-year monsoon risk
@@ -422,9 +459,9 @@ export function App() {
               type="button"
               onClick={() => setShowOnboarding(false)}
               aria-label="Dismiss onboarding hint"
-              className="shrink-0 cursor-pointer rounded-full p-0.5 text-[#9CA3AF] transition hover:bg-white/10 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className={`shrink-0 rounded-full p-0.5 text-[#9CA3AF] hover:bg-white/10 hover:text-white ${TACTILE_BTN}`}
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         ) : null}
@@ -462,9 +499,13 @@ export function App() {
       {atlasError ? (
         <div
           role="alert"
-          className="fixed bottom-[132px] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-lg border border-rose-500/40 bg-[#12151A]/95 px-3.5 py-2 text-xs text-rose-200 shadow-2xl backdrop-blur-md md:bottom-16"
+          className={`fixed bottom-[132px] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-rose-500/40 bg-[#12151A]/95 px-3.5 py-2 text-xs text-rose-200 shadow-2xl backdrop-blur-md md:bottom-16`}
         >
-          <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+          <AlertTriangle
+            className="h-4 w-4 shrink-0 text-rose-400"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <span>{atlasError}</span>
         </div>
       ) : null}
@@ -474,17 +515,21 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[132px] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border border-amber-400/40 bg-[#12151A]/95 px-4 py-2 text-xs text-amber-100 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md md:bottom-auto md:top-[68px]"
+          className={`fixed bottom-[132px] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border-amber-400/40 px-4 py-2 text-xs text-amber-100 md:bottom-auto md:top-[68px] ${GLASS_POPOVER_SURFACE}`}
         >
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+          <AlertTriangle
+            className="h-4 w-4 shrink-0 text-amber-400"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <span>{toast.message}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
             aria-label="Dismiss notification"
-            className="ml-1 cursor-pointer rounded-full p-0.5 text-[#9CA3AF] transition hover:bg-white/10 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            className={`ml-1 rounded-full p-0.5 text-[#9CA3AF] hover:bg-white/10 hover:text-white ${TACTILE_BTN}`}
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
       ) : null}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Flame, Layers, SlidersHorizontal } from "lucide-react";
+import { ArrowLeftRight, Flame, Layers, SlidersHorizontal } from "lucide-react";
 import type {
   Hotspot,
   OverlayLayerKey,
@@ -10,6 +10,14 @@ import {
   formatSceneBadgeLabel,
   formatSignedDeltaPercent,
 } from "../utils/format";
+import {
+  ACTIVE_PILL_STYLE,
+  GLASS_PANEL_SURFACE,
+  GLASS_POPOVER_SURFACE,
+  INACTIVE_PILL_STYLE,
+  INNER_CARD_SURFACE,
+  TACTILE_BTN,
+} from "../utils/uiStyles";
 
 interface MapDockProps {
   viewMode: ViewMode;
@@ -104,20 +112,20 @@ export function MapDock({
         <div
           role="dialog"
           aria-label="Map layers and opacity"
-          className="absolute bottom-full left-0 mb-2 w-72 rounded-xl border border-white/[0.09] bg-[#12151A]/95 p-3 shadow-[0_16px_40px_rgba(0,0,0,0.65)] backdrop-blur-md"
+          className={`absolute bottom-full left-0 mb-2 w-72 rounded-2xl p-3 ${GLASS_POPOVER_SURFACE}`}
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="font-heading text-xs font-semibold text-[#F3F4F6]">
               Map Layers
             </span>
             {viewMode === "swipe" ? (
-              <span className="rounded bg-[#1A1F27] px-1.5 py-0.5 text-[10px] font-medium text-[#9CA3AF]">
+              <span className="rounded-full border border-white/[0.09] bg-[#1A1F27] px-2 py-0.5 text-[10px] font-medium text-[#9CA3AF]">
                 Satellite compare active
               </span>
             ) : null}
           </div>
 
-          <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/[0.07] bg-[#1A1F27]/70 px-2.5 py-1.5 text-[10.5px] font-medium text-[#F3F4F6] sm:hidden">
+          <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/[0.09] bg-[#1A1F27]/70 px-2.5 py-1.5 text-[10.5px] font-medium text-[#F3F4F6] sm:hidden">
             {viewMode === "swipe" ? (
               <span className="inline-flex items-center gap-1.5 text-[#D1D5DB]">
                 <span className="h-2 w-2 rounded-full bg-amber-400" />
@@ -154,12 +162,12 @@ export function MapDock({
                   aria-checked={checked}
                   disabled={viewMode === "swipe"}
                   onClick={() => onToggleLayer(item.key)}
-                  className={`flex w-full cursor-pointer items-center justify-between rounded-lg border px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                  className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-2 text-left ${TACTILE_BTN} ${
                     viewMode === "swipe"
-                      ? "cursor-not-allowed border-white/[0.06] bg-[#1A1F27]/40 opacity-50"
+                      ? "border-white/[0.06] bg-[#1A1F27]/40"
                       : checked
-                        ? "border-white/15 bg-[#1A1F27] hover:border-white/25"
-                        : "border-white/[0.06] bg-[#1A1F27]/50 hover:border-white/15"
+                        ? "border-white/[0.18] bg-[#1A1F27] hover:border-white/[0.24]"
+                        : "border-white/[0.06] bg-[#1A1F27]/50 hover:border-white/[0.18]"
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2 pr-2">
@@ -188,10 +196,14 @@ export function MapDock({
             })}
           </div>
 
-          <div className="mt-2.5 rounded-lg border border-white/[0.09] bg-[#1A1F27] px-2.5 py-2">
+          <div className={`mt-2.5 px-2.5 py-2 ${INNER_CARD_SURFACE}`}>
             <div className="mb-1.5 flex items-center justify-between text-[11px]">
               <span className="flex items-center gap-1.5 font-medium text-[#F3F4F6]">
-                <SlidersHorizontal className="h-3 w-3 text-[#9CA3AF]" />
+                <SlidersHorizontal
+                  className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Overlay Opacity</span>
               </span>
               <span className="font-mono tabular-nums text-[#F3F4F6]">
@@ -217,7 +229,7 @@ export function MapDock({
         <div
           role="dialog"
           aria-label="Top 15 seasonal flood zones"
-          className="absolute bottom-full left-0 mb-2 w-76 rounded-xl border border-white/[0.09] bg-[#12151A]/95 p-3 shadow-[0_16px_40px_rgba(0,0,0,0.65)] backdrop-blur-md"
+          className={`absolute bottom-full left-0 mb-2 w-76 rounded-2xl p-3 ${GLASS_POPOVER_SURFACE}`}
         >
           <div className="mb-2 flex items-center justify-between">
             <span className="font-heading text-xs font-semibold text-[#F3F4F6]">
@@ -229,7 +241,7 @@ export function MapDock({
           </div>
 
           {hotspots.length === 0 ? (
-            <div className="rounded-lg border border-white/[0.06] bg-[#1A1F27] px-3 py-4 text-center text-xs text-[#9CA3AF]">
+            <div className={`px-3 py-4 text-center text-xs text-[#9CA3AF] ${INNER_CARD_SURFACE}`}>
               Loading discovered flood zones…
             </div>
           ) : (
@@ -245,15 +257,13 @@ export function MapDock({
                       onSelectHotspot(hs);
                       setActivePopover(null);
                     }}
-                    className={`flex w-full cursor-pointer items-center justify-between rounded-lg border px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-                      active
-                        ? "border-white/30 bg-[#252B36] text-[#F3F4F6]"
-                        : "border-white/[0.07] bg-[#1A1F27] text-[#F3F4F6] hover:border-white/20 hover:bg-[#222832]"
+                    className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left ${TACTILE_BTN} ${
+                      active ? ACTIVE_PILL_STYLE : INACTIVE_PILL_STYLE
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <span
-                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
+                        className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
                           active
                             ? "bg-[#F3F4F6] text-[#0A0C0F]"
                             : "bg-[#12151A] text-[#F3F4F6]"
@@ -287,13 +297,23 @@ export function MapDock({
       ) : null}
 
       {/* Compact Horizontal Map Dock Bar */}
-      <div className="flex flex-nowrap items-center gap-2 rounded-xl border border-white/[0.09] bg-[#12151A]/92 px-2.5 py-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.45)] backdrop-blur-md sm:px-3">
+      <div
+        className={`flex flex-nowrap items-center gap-2 rounded-2xl px-2.5 py-1.5 sm:px-3 ${GLASS_PANEL_SURFACE}`}
+      >
         {/* Legend: Thematic dots in heatmap mode; 1-line satellite legend in swipe mode */}
         {viewMode === "swipe" ? (
           <>
             <div className="flex items-center gap-1.5 pr-1 text-[11px] font-medium text-[#D1D5DB]">
               <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
-              <span className="whitespace-nowrap sm:hidden">Dry ↔ Monsoon</span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap sm:hidden">
+                <span>Dry</span>
+                <ArrowLeftRight
+                  className="h-3 w-3 shrink-0 text-[#9CA3AF]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>Monsoon</span>
+              </span>
               <span className="hidden whitespace-nowrap sm:inline">
                 {`Left: ${dryLegendLabel} · Right: ${monsoonLegendLabel}`}
               </span>
@@ -327,13 +347,15 @@ export function MapDock({
           onClick={() =>
             setActivePopover((curr) => (curr === "layers" ? null : "layers"))
           }
-          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-            activePopover === "layers"
-              ? "border-white/30 bg-[#252B36] text-[#F3F4F6]"
-              : "border-white/[0.09] bg-[#1A1F27] text-[#F3F4F6] hover:border-white/20"
+          className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium md:min-h-0 ${TACTILE_BTN} ${
+            activePopover === "layers" ? ACTIVE_PILL_STYLE : INACTIVE_PILL_STYLE
           }`}
         >
-          <Layers className="h-3.5 w-3.5 text-[#9CA3AF]" />
+          <Layers
+            className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <span>Layers</span>
         </button>
 
@@ -344,13 +366,15 @@ export function MapDock({
           onClick={() =>
             setActivePopover((curr) => (curr === "hotspots" ? null : "hotspots"))
           }
-          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-            activePopover === "hotspots"
-              ? "border-white/30 bg-[#252B36] text-[#F3F4F6]"
-              : "border-white/[0.09] bg-[#1A1F27] text-[#F3F4F6] hover:border-white/20"
+          className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium tabular-nums md:min-h-0 ${TACTILE_BTN} ${
+            activePopover === "hotspots" ? ACTIVE_PILL_STYLE : INACTIVE_PILL_STYLE
           }`}
         >
-          <Flame className="h-3.5 w-3.5 text-amber-400" />
+          <Flame
+            className="h-3.5 w-3.5 shrink-0 text-amber-400"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <span>
             {hotspotCountLabel} Flood Zone{hotspotCountLabel === 1 ? "" : "s"}
           </span>

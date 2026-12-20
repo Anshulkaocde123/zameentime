@@ -323,6 +323,63 @@ export function formatBriefLatencyLabel(totalMs: number, cacheHit: boolean): str
   return `${cacheHit ? "Cached" : "Live"} · ${duration}`;
 }
 
+const BRIEF_ENUM_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /:\s*Permanent water\s*,?\s*\bFLAT_PERMANENT\b(?:\s+trend)?/gi,
+    ": Permanent Water Basin (2023–2026)",
+  ],
+  [/,\s*\bFLAT_PERMANENT\b(?:\s+trend)?/g, " (2023–2026 permanent water)"],
+  [/\bFLAT_PERMANENT\b(?:\s+trend)?/g, "stable permanent water (2023–2026)"],
+  [/,\s*\bSTABLE_DRY\b(?:\s+trend)?/g, " (2023–2026 dry baseline)"],
+  [/\bSTABLE_DRY\b(?:\s+trend)?/g, "consistently dry baseline"],
+  [
+    /,\s*\bOPTICAL_MASKED_VARIABLE\b(?:\s+trend)?/g,
+    " (intermittent open-water visibility)",
+  ],
+  [
+    /\bOPTICAL_MASKED_VARIABLE\b(?:\s+trend)?/g,
+    "intermittent open-water visibility",
+  ],
+  [/,\s*\bISOLATED_SPIKE_DRY\b(?:\s+trend)?/g, " (isolated single-year spike)"],
+  [/\bISOLATED_SPIKE_DRY\b(?:\s+trend)?/g, "isolated single-year spike"],
+  [/,\s*\bUPWARD_SURGE\b(?:\s+trend)?/g, " (rising recent monsoon signal)"],
+  [/\bUPWARD_SURGE\b(?:\s+trend)?/g, "rising recent monsoon signal"],
+  [/,\s*\bDOWNWARD_SHIFT\b(?:\s+trend)?/g, " (declining recent monsoon signal)"],
+  [/\bDOWNWARD_SHIFT\b(?:\s+trend)?/g, "declining recent monsoon signal"],
+  [/,\s*\bSEASONAL_FLUCTUATION\b(?:\s+trend)?/g, " (seasonal variation)"],
+  [/\bSEASONAL_FLUCTUATION\b(?:\s+trend)?/g, "seasonal variation"],
+  [
+    /,\s*\bINSUFFICIENT_DATA\b(?:\s+trend)?/g,
+    " (limited clear satellite passes)",
+  ],
+  [/\bINSUFFICIENT_DATA\b(?:\s+trend)?/g, "limited clear satellite passes"],
+  [/\bHIGH_SEASONAL_EXPANSION\b/g, "high seasonal flood expansion"],
+  [/\bMODERATE_SEASONAL_WATER\b/g, "moderate seasonal pooling"],
+  [/\bPERMANENT_WATER\b/g, "permanent water body"],
+  [/\bLOW_SIGNAL_DRY\b/g, "consistently dry ground"],
+];
+
+/**
+ * Display-only sanitizer stripping leaked uppercase backend enum tokens into
+ * natural phrasing while preserving all numeric counts, percentages, and CIs.
+ */
+export function cleanBriefText(text: string): string {
+  if (!text) return "";
+  let cleaned = text;
+  for (const [pattern, replacement] of BRIEF_ENUM_REPLACEMENTS) {
+    cleaned = cleaned.replace(pattern, replacement);
+  }
+  cleaned = cleaned.replace(
+    /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g,
+    (token) => token.toLowerCase().replaceAll("_", " "),
+  );
+  return cleaned
+    .replace(/\s+,/g, ",")
+    .replace(/,\s*\(/g, " (")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export type WinterVerdictInput = Pick<
   QueryResponse,
   | "risk_class"
@@ -545,8 +602,8 @@ export function buildPrintableWinterReportHtml({
       <section>
         <h2>5. AI Hydrologist Brief (${escapeHtml(brief.lang.toUpperCase())})</h2>
         <p class="sub">${escapeHtml(brief.voice.id)} · ${escapeHtml(brief.telemetry.model_id)}</p>
-        <h3>${escapeHtml(brief.brief.headline)}</h3>
-        <p>${escapeHtml(brief.brief.summary)}</p>
+        <h3>${escapeHtml(cleanBriefText(brief.brief.headline))}</h3>
+        <p>${escapeHtml(cleanBriefText(brief.brief.summary))}</p>
         <ul>${brief.brief.key_drivers.map((d) => `<li>${escapeHtml(d)}</li>`).join("")}</ul>
         <p class="rec"><strong>Recommendation:</strong> ${escapeHtml(brief.brief.recommendation)}</p>
       </section>`
@@ -697,8 +754,8 @@ export function buildWinterBriefText({
   lines.push("----------------------------------------------------------------");
   if (brief) {
     lines.push(`Language           : ${brief.lang.toUpperCase()} (${brief.voice.id} / ${brief.telemetry.model_id})`);
-    lines.push(`Headline           : ${brief.brief.headline}`);
-    lines.push(`Summary            : ${brief.brief.summary}`);
+    lines.push(`Headline           : ${cleanBriefText(brief.brief.headline)}`);
+    lines.push(`Summary            : ${cleanBriefText(brief.brief.summary)}`);
     if (brief.brief.key_drivers.length > 0) {
       lines.push("Key Drivers        :");
       for (const driver of brief.brief.key_drivers) {

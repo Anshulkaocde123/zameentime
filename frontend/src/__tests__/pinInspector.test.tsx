@@ -202,6 +202,11 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
       "https://example.s3.us-west-2.amazonaws.com/brief_en.mp3",
     );
 
+    fireEvent.play(audioEl!);
+    expect(screen.getByText("Playing")).toBeInTheDocument();
+    fireEvent.pause(audioEl!);
+    expect(screen.queryByText("Playing")).not.toBeInTheDocument();
+
     // Switching language to हिन्दी auto-clears the English brief
     fireEvent.click(screen.getByRole("button", { name: "हिन्दी" }));
     expect(
@@ -248,7 +253,7 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
     const onCompareSatellite = vi.fn();
     const onFlyToNearestHotspot = vi.fn();
 
-    render(
+    const { rerender } = render(
       <PinInspector
         isOpen={true}
         onToggleOpen={() => {}}
@@ -323,13 +328,28 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
       ),
     ).toBeInTheDocument();
 
-    // Compare Dry vs. Monsoon Satellite callback
+    // Compare Dry vs. Monsoon callback
     fireEvent.click(
       screen.getByRole("button", {
-        name: /Compare Dry vs\. Monsoon Satellite →/i,
+        name: /Compare Dry vs\. Monsoon/i,
       }),
     );
     expect(onCompareSatellite).toHaveBeenCalledWith(12.936917, 77.66856);
+
+    // Loading shimmer skeleton renders cleanly when switching coordinates
+    rerender(
+      <PinInspector
+        isOpen={true}
+        onToggleOpen={() => {}}
+        queryResult={makeQueryResult(688, 488)}
+        isLoading={true}
+        onFlyToNearestHotspot={onFlyToNearestHotspot}
+        onCompareSatellite={onCompareSatellite}
+      />,
+    );
+    expect(
+      screen.getByRole("status", { name: "Loading plot hydrology report" }),
+    ).toBeInTheDocument();
   });
 
   it("displays plain-English verdict headlines across all 5 risk classes", () => {
@@ -581,7 +601,7 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
     );
 
     const printBtn = screen.getByRole("button", {
-      name: /Print \/ PDF Report/i,
+      name: /Print Winter Report/i,
     });
     fireEvent.click(printBtn);
 
@@ -651,16 +671,16 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
         screen.getByText(/Prioritize storm-drain desilting/),
       ).toBeInTheDocument();
 
-      // Copy Link -> copies permalink and shows "Copied!"
-      fireEvent.click(screen.getByRole("button", { name: /Copy Link/i }));
+      // Copy Deep Link -> copies permalink and shows "Copied"
+      fireEvent.click(screen.getByRole("button", { name: /Copy Deep Link/i }));
       await waitFor(() => {
-        expect(screen.getByText("Copied!")).toBeInTheDocument();
+        expect(screen.getByText("Copied")).toBeInTheDocument();
       });
       expect(writeTextMock).toHaveBeenCalledWith(
         `${window.location.origin}${window.location.pathname}?lat=12.936900&lon=77.668500&mode=swipe`,
       );
 
-      // Generate AI Voice Brief (Live · 2.5s latency pill) then Export Memo (.txt)
+      // Generate AI Voice Brief (Live · 2.5s latency pill) then Export .txt -> shows "Saved"
       fireEvent.click(
         screen.getByRole("button", { name: /Listen to AI Brief/i }),
       );
@@ -671,10 +691,11 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
       });
       expect(screen.getByText("Live · 2.5s")).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: /Export Memo/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Export \.txt/i }));
       expect(createObjectUrlMock).toHaveBeenCalledTimes(1);
       expect(clickSpy).toHaveBeenCalledTimes(1);
       expect(revokeObjectUrlMock).toHaveBeenCalledWith("blob:zameentime-test");
+      expect(screen.getByText("Saved")).toBeInTheDocument();
 
       const exportedText = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -690,5 +711,45 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
       URL.createObjectURL = origCreateObjectURL;
       URL.revokeObjectURL = origRevokeObjectURL;
     }
+  });
+
+  it("sanitizes leaked enum tokens in rendered AI brief headline and summary", async () => {
+    const resp = makeExplainResponse("en");
+    resp.brief.headline = "Ulsoor Lake: Permanent water, FLAT_PERMANENT trend";
+    resp.brief.summary = "100% monsoon across 26/26 passes with FLAT_PERMANENT.";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify(resp), { status: 200 }),
+      ),
+    );
+
+    render(
+      <PinInspector
+        isOpen={true}
+        onToggleOpen={() => {}}
+        queryResult={makeQueryResult(442, 223, {
+          lat: 12.9818,
+          lon: 77.6203,
+          pixel_lat: 12.9818,
+          pixel_lon: 77.6203,
+        })}
+        isLoading={false}
+        onFlyToNearestHotspot={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Listen to AI Brief/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText("Ulsoor Lake: Permanent Water Basin (2023–2026)"),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(
+        "100% monsoon across 26/26 passes with stable permanent water (2023–2026).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/FLAT_PERMANENT/)).not.toBeInTheDocument();
   });
 });

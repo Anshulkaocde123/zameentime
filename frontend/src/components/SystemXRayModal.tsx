@@ -17,6 +17,11 @@ import {
   formatSceneBadgeLabel,
   formatWilsonRange,
 } from "../utils/format";
+import {
+  INACTIVE_PILL_STYLE,
+  INNER_CARD_SURFACE,
+  TACTILE_BTN,
+} from "../utils/uiStyles";
 
 interface SystemXRayModalProps {
   isOpen: boolean;
@@ -166,14 +171,18 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
     >
       <div
         ref={dialogRef}
-        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#12151A] shadow-[0_24px_64px_rgba(0,0,0,0.8)]"
+        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-[#12151A] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_24px_64px_rgba(0,0,0,0.8)] transition-colors duration-150 hover:border-white/[0.18]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Header */}
-        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-white/10 bg-[#12151A] px-5 py-3.5">
+        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-white/[0.09] bg-[#12151A] px-5 py-3.5">
           <div>
             <div className="flex items-center gap-2">
-              <Cpu className="h-4 w-4 text-[#9CA3AF]" />
+              <Cpu
+                className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <h2 className="font-heading text-sm font-semibold tracking-tight text-[#F3F4F6]">
                 System X-Ray · Live AWS Batch &amp; Serve-Plane Telemetry
               </h2>
@@ -194,9 +203,13 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               type="button"
               onClick={() => setRefreshNonce((n) => n + 1)}
               disabled={loading}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition hover:border-white/25 hover:bg-[#232933] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 disabled:opacity-50"
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium md:min-h-0 ${TACTILE_BTN} ${INACTIVE_PILL_STYLE}`}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 shrink-0 ${loading ? "animate-spin" : ""}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Refresh</span>
             </button>
             <button
@@ -204,9 +217,9 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               type="button"
               onClick={onClose}
               aria-label="Close System X-Ray modal"
-              className="cursor-pointer rounded-lg border border-white/10 bg-[#1A1F27] p-1.5 text-[#9CA3AF] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className={`inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-white/[0.09] bg-[#1A1F27] p-1.5 text-[#9CA3AF] hover:border-white/[0.18] hover:text-white md:min-h-0 md:min-w-0 ${TACTILE_BTN}`}
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -221,18 +234,22 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
         >
           {loading && !runsData ? (
             <div className="flex h-48 items-center justify-center gap-2 text-sm text-[#9CA3AF]">
-              <Loader2 className="h-5 w-5 animate-spin text-[#F3F4F6]" />
+              <Loader2
+                className="h-5 w-5 shrink-0 animate-spin text-[#F3F4F6]"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
               <span>Fetching pipeline telemetry from AWS us-west-2…</span>
             </div>
           ) : error && !runsData ? (
-            <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-4 text-xs text-rose-200">
+            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-4 text-xs text-rose-200">
               {error}
             </div>
           ) : runsData && tel ? (
             <>
               {/* Live KPI Strip */}
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                <div className={`p-3 ${INNER_CARD_SURFACE}`}>
                   <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Scenes Planned
                   </div>
@@ -244,7 +261,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                <div className={`p-3 ${INNER_CARD_SURFACE}`}>
                   <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Archive Scanned
                   </div>
@@ -257,7 +274,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                <div className={`p-3 ${INNER_CARD_SURFACE}`}>
                   <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Bands Skipped (SCL)
                   </div>
@@ -269,7 +286,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                <div className={`p-3 ${INNER_CARD_SURFACE}`}>
                   <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Concurrency
                   </div>
@@ -281,7 +298,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                <div className={`p-3 ${INNER_CARD_SURFACE}`}>
                   <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Mean Worker
                   </div>
@@ -293,12 +310,12 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3">
+                <div className={`p-3 ${INNER_CARD_SURFACE}`}>
                   <div className="text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                     Failures
                   </div>
                   <div className="mt-1 flex items-center gap-1.5 font-mono text-2xl font-bold tabular-nums text-emerald-300">
-                    <CheckCircle2 className="h-5 w-5" />
+                    <CheckCircle2 className="h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     <span>{tel.failed}</span>
                   </div>
                   <div className="mt-1 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
@@ -310,11 +327,15 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               {/* FinOps & Well-Architected Unit Economics Strip */}
               <section
                 aria-label="FinOps and Well-Architected Unit Economics"
-                className="rounded-xl border border-white/10 bg-[#1A1F27] p-3.5"
+                className={`p-3.5 ${INNER_CARD_SURFACE}`}
               >
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-                    <Coins className="h-3.5 w-3.5 text-emerald-400" />
+                    <Coins
+                      className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                     <span>FinOps &amp; Well-Architected Unit Economics</span>
                   </div>
                   <span className="font-mono text-[10px] tabular-nums text-[#9CA3AF]">
@@ -325,7 +346,7 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   {FINOPS_ECONOMICS.map((item) => (
                     <div
                       key={item.metric}
-                      className="rounded-lg border border-white/10 bg-[#12151A] px-3 py-2"
+                      className="rounded-xl border border-white/[0.09] bg-[#12151A] px-3 py-2"
                     >
                       <div
                         className={`font-mono text-xs font-bold tabular-nums ${item.accentClass}`}
@@ -341,19 +362,27 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               </section>
 
               {/* Architectural Flow Pills */}
-              <div className="rounded-xl border border-white/10 bg-[#1A1F27] p-3.5">
+              <div className={`p-3.5 ${INNER_CARD_SURFACE}`}>
                 <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#9CA3AF]">
-                  <Database className="h-3.5 w-3.5 text-[#9CA3AF]" />
+                  <Database
+                    className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                   <span>Serverless Monoid &amp; MVCC Architecture</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {ARCHITECTURE_STEPS.map((step, idx) => (
                     <div key={step} className="flex items-center gap-1.5">
-                      <span className="rounded-md border border-white/10 bg-[#12151A] px-2.5 py-1 font-mono text-[11px] text-[#F3F4F6]">
+                      <span className="rounded-full border border-white/[0.09] bg-[#12151A] px-2.5 py-1 font-mono text-[11px] text-[#F3F4F6]">
                         {step}
                       </span>
                       {idx < ARCHITECTURE_STEPS.length - 1 ? (
-                        <ArrowRight className="h-3.5 w-3.5 text-[#9CA3AF]" />
+                        <ArrowRight
+                          className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
                       ) : null}
                     </div>
                   ))}
@@ -361,16 +390,16 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
               </div>
 
               {/* 5-Point Ground-Truth Calibration Table */}
-              <div className="overflow-hidden rounded-xl border border-white/10 bg-[#1A1F27]">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
+              <div className={`overflow-hidden ${INNER_CARD_SURFACE}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.09] px-4 py-2.5">
                   <h3 className="font-heading text-xs font-semibold uppercase tracking-wider text-[#F3F4F6]">
                     5-Point Ground-Truth Calibration Validation
                   </h3>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
-                    <span className="rounded border border-white/10 bg-[#12151A] px-2 py-0.5 text-amber-300">
+                    <span className="rounded-full border border-white/[0.09] bg-[#12151A] px-2.5 py-0.5 text-amber-300">
                       {formatSceneBadgeLabel(runsData.meta.clearest_dry_scene, "Dry")}
                     </span>
-                    <span className="rounded border border-white/10 bg-[#12151A] px-2 py-0.5 text-[#F3F4F6]">
+                    <span className="rounded-full border border-white/[0.09] bg-[#12151A] px-2.5 py-0.5 text-[#F3F4F6]">
                       {formatSceneBadgeLabel(
                         runsData.meta.clearest_monsoon_scene,
                         "Monsoon",

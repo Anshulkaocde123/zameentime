@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Crosshair, MapPin, Search, X } from "lucide-react";
 import type { BengaluruLocality } from "../types/atlas";
+import { GLASS_POPOVER_SURFACE, TACTILE_BTN } from "../utils/uiStyles";
 
 export const BENGALURU_LOCALITIES: BengaluruLocality[] = [
   {
@@ -303,8 +304,12 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
 
   return (
     <div ref={rootRef} className="pointer-events-auto relative w-full">
-      <div className="flex items-center gap-2 rounded-lg border border-white/[0.09] bg-[#1A1F27] px-2.5 py-2 transition focus-within:border-white/25 focus-within:ring-2 focus-within:ring-white/25">
-        <Search className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+      <div className="flex items-center gap-2 rounded-lg border border-white/[0.09] bg-[#1A1F27] px-2.5 py-2 transition-colors duration-150 hover:border-white/[0.18] focus-within:border-white/25 focus-within:ring-2 focus-within:ring-white/25">
+        <Search
+          className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]"
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
         <input
           ref={inputRef}
           type="text"
@@ -332,9 +337,9 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
               inputRef.current?.focus();
             }}
             aria-label="Clear locality search"
-            className="cursor-pointer rounded-md p-0.5 text-[#9CA3AF] transition hover:bg-white/10 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+            className={`rounded-lg p-0.5 text-[#9CA3AF] hover:bg-white/10 hover:text-white ${TACTILE_BTN}`}
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : null}
       </div>
@@ -344,7 +349,7 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
           id="bengaluru-locality-listbox"
           role="listbox"
           aria-label="Bengaluru locality matches"
-          className="zt-scroll absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-white/[0.09] bg-[#12151A]/95 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.65)] backdrop-blur-md"
+          className={`zt-scroll absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-2xl p-1 ${GLASS_POPOVER_SURFACE}`}
         >
           {parsedCoords ? (
             <button
@@ -352,10 +357,14 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
               role="option"
               aria-selected={true}
               onClick={() => selectCoords(parsedCoords.lat, parsedCoords.lon)}
-              className="flex w-full cursor-pointer items-center justify-between rounded-lg bg-[#1A1F27] px-2.5 py-2 text-left text-xs text-[#F3F4F6] transition hover:bg-[#252B36] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className={`flex w-full items-center justify-between rounded-lg bg-[#1A1F27] px-2.5 py-2 text-left text-xs text-[#F3F4F6] hover:bg-[#252B36] ${TACTILE_BTN}`}
             >
               <span className="flex items-center gap-2 font-medium">
-                <Crosshair className="h-3.5 w-3.5 text-[#F3F4F6]" />
+                <Crosshair
+                  className="h-3.5 w-3.5 shrink-0 text-[#F3F4F6]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 <span>Jump to coordinates</span>
               </span>
               <span className="font-mono text-[11px] tabular-nums text-[#9CA3AF]">
@@ -373,7 +382,7 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
                   aria-selected={active}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => selectLocality(loc)}
-                  className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left ${TACTILE_BTN} ${
                     active
                       ? "bg-[#252B36] text-[#F3F4F6]"
                       : "text-[#F3F4F6] hover:bg-[#1A1F27]"
@@ -388,6 +397,8 @@ export function LocalitySearch({ onSelectLocation }: LocalitySearchProps) {
                             ? "text-amber-400"
                             : "text-[#9CA3AF]"
                       }`}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
                     />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-medium">{loc.name}</div>

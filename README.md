@@ -9,7 +9,10 @@
 - **Live App:** https://zameentime.amplify.app/
 - **Live API Health:** https://d7ookb0yx6.execute-api.us-west-2.amazonaws.com/v1/health
 
-ZameenTime Water Atlas processes multi-year Sentinel-2 Collection 1 Level-2A imagery across a canonical 25×25 km Bengaluru grid (`EPSG:32643`, 20m resolution) to expose seasonal flood plains hidden beneath dry winter ground, serve sub-50ms pixel hydrology reports over HTTP API v2, and generate grounded bilingual (English / Hindi) AI Hydrologist text and neural voice briefs.
+> ### 30-Second Judge TL;DR
+> - **The December Blindspot:** Every December—Bengaluru's dry winter peak—lake fringes, encroached rajakaluves, and low-lying ORR basements look bone-dry during property walkthroughs and municipal planning. ZameenTime surfaces **4 years (2023–2026) of Sentinel-2 L2A monsoon vs. dry-season evidence** on every 20m cell (`EPSG:32643`).
+> - **What's Different:** Instead of serving static PDF maps or hallucinating LLM guesses, ZameenTime precomputes an associative **Commutative Monoid** across 68 valid satellite passes into a single **12-band Cloud-Optimized GeoTIFF (COG)** using **SCL predicate pushdown**, serves `O(1)` `/vsis3/` 256×256 byte-range pin queries in milliseconds, and grounds **Amazon Bedrock Nova Lite + Amazon Polly Kajal (EN/HI)** strictly in verified COG pixels with 95% Wilson confidence intervals.
+> - **Verified AWS Numbers (`us-west-2`, Run `bengaluru-20261219-123230`):** **43.70 GB** Sentinel-2 L2A scanned in **27.1s** wall-clock across **50× Step Functions Distributed Map** workers (**0** failures), **45** cloudy spectral bands skipped (**54% I/O eliminated**), **19.05 ms** `ServeApiFunction` p50, **~$0.08 / City Refresh**, **~$0.002 / 1K Pin Reads**.
 
 ---
 
@@ -26,59 +29,49 @@ ZameenTime Water Atlas processes multi-year Sentinel-2 Collection 1 Level-2A ima
 
 ---
 
-## The December Winter Blindspot
+## AWS Reference Architecture (`us-west-2`)
 
-Every December—Bengaluru's dry winter peak—homebuyers sign apartment leases and municipal engineers plan pre-monsoon civil works while flood-prone lake fringes, encroached rajakaluves, and low-lying ORR basements appear bone-dry. ZameenTime surfaces **4 years of monsoon vs. dry Sentinel-2 evidence** right inside the winter decision window:
+```mermaid
+flowchart TB
+  subgraph BatchPlane["Batch Compute Plane (Monthly Winter Refresh & MVCC Publisher)"]
+    EB["EventBridge Rule (cron 0 2 1 * ? *)"] -->|delivery failure| DLQ["SQS DLQ (PipelineFailureQueue · 14d)"]
+    EB -->|city: bengaluru| SFN["AWS Step Functions (WaterAtlasStateMachine)"]
+    SFN --> PLAN["PlannerFunction (Earth Search v1 STAC -> S3 Claim-Check)"]
+    PLAN --> MAP["50x Express Distributed Map (ProcessScenesMap)"]
+    MAP --> WORKER["RasterWorkerFunction (SCL Pushdown · 2px Shadow Dilation · MNDWI & NDWI)"]
+    WORKER --> REDUCE["ReducerFunction (Monoid Reduction · MVCC Quality Gate)"]
+    REDUCE --> COG["Private S3 (12-Band Master COG + 5 EPSG:3857 Overlays)"]
+    REDUCE --> DDB["DynamoDB (Atomic ACTIVE_RUN Pointer Swap)"]
+  end
 
-- **Homebuyer / Tenant Due Diligence:** Instant deterministic **Winter Decision Card** (Red / Amber / Green verdicts), 4-year monsoon vs. dry pass frequencies with 95% Wilson confidence intervals, 24-locality + coordinate search, shareable `?lat=&lon=&mode=` plot permalinks, and one-click **Winter Inspection Memo (`.txt`)** export.
-- **Civic Winter Desilting:** Switchable **Civic Planner** persona highlighting priority winter desilting windows, stormwater inlet clearance, lake shoreline hyacinth monitoring, and the Top 15 discovered seasonal expansion hotspots before pre-monsoon showers arrive.
+  subgraph ServePlane["Real-Time Serve & AI Plane (Sub-50ms Reads & Grounded Voice)"]
+    AMP["AWS Amplify Gen 3 Hosting (React 19 + MapLibre GL)"] -->|HTTPS + Allowlisted CORS| APIGW["API Gateway HTTP API v2 (Edge Throttling)"]
+    APIGW -->|"GET /v1/health /atlas /query /runs"| SERVE["ServeApiFunction (/vsis3/ 256x256 COG Reads · 19ms p50)"]
+    APIGW -->|"POST /v1/explain (5 burst / 2 rps)"| EXPLAIN["ExplainFunction (Deterministic Trend Rules + 60m Cache)"]
+    SERVE --> COG
+    SERVE --> DDB
+    EXPLAIN --> SERVE
+    EXPLAIN --> BEDROCK["Amazon Bedrock (Nova Lite EN/HI Briefs)"]
+    EXPLAIN --> POLLY["Amazon Polly (Kajal Neural MP3)"]
+    EXPLAIN --> S3CACHE["S3 Memo Cache (Per-run_id + 60m Block Key)"]
+    SERVE -.-> OBS["CloudWatch Alarms + SNS Ops Topic + AWS X-Ray"]
+    EXPLAIN -.-> OBS
+    SFN -.-> OBS
+  end
+```
 
 ---
 
-## Architecture Flow
+## AWS Well-Architected 6-Pillar Alignment
 
-```text
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │ Scheduled & Resilient Control Plane (AWS us-west-2)                     │
-  │                                                                         │
-  │  EventBridge Rule (MonthlyWinterRefreshRule · cron(0 2 1 * ? *))       │
-  │     │  payload: {"city":"bengaluru"}                                    │
-  │     ├──(delivery failure)──▶ SQS Dead-Letter Queue                      │
-  │     │                        (PipelineFailureQueue · 14-day retention)  │
-  │     ▼                                                                   │
-  │  AWS Step Functions (WaterAtlasStateMachine)                            │
-  │     │  ├─ PlanManifest: STAC Planner (Earth Search v1 -> S3 Claim-Check)│
-  │     │  ├─ ProcessScenesMap: Distributed Map (50x Express Concurrency)   │
-  │     │  │     • SCL Predicate Pushdown (skips cloudy scenes pre-read)    │
-  │     │  │     • nodata=0 masked before scale=0.0001 / offset=-0.1        │
-  │     │  │     • 2-px cloud dilation for SCL=3 shadow masking             │
-  │     │  │     • MNDWI > 0.0 & NDWI > -0.1 + 8-connected despeckling      │
-  │     │  └─ ReduceAndPublish: Commutative Monoid Reducer                  │
-  │     │        • 12-band tiled DEFLATE Master COG (master_atlas.tif)      │
-  │     │        • 5 EPSG:3857 PNG overlays (de-noised >= +12% surge ramp)  │
-  │     │        • Top 15 hotspots & 5-point calibration checks             │
-  │     ▼                                                                   │
-  │  Atomic DynamoDB MVCC Snapshot Swap (CITY#bengaluru / ACTIVE)           │
-  │                                                                         │
-  │  CloudWatch Alarms:                                                     │
-  │     • PipelineFailedAlarm (ExecutionsFailed >= 1 in 5 min)              │
-  │     • ServeApiErrorsAlarm (ServeApiFunction Errors >= 5 in 5 min)       │
-  └───────────────────────────────┬─────────────────────────────────────────┘
-                                  │
-         ┌────────────────────────┴────────────────────────┐
-         ▼                                                 ▼
-  Serve Plane HTTP API v2                         AI Hydrologist & Voice Plane
-  (GET /v1/health, /v1/atlas, /v1/query, /v1/runs) (POST /v1/explain)
-   • Private /vsis3/ 256×256 COG byte-range reads   • Amazon Bedrock Nova Lite
-   • 30s MVCC pointer + open COG handle cache       • Amazon Polly Kajal (EN/HI)
-   • SigV4 presigned private S3 overlay URLs        • Per-run_id S3 brief & MP3 cache
-         │                                                 │
-         └────────────────────────┬────────────────────────┘
-                                  ▼
-         Frontend Web App (React 19 + TypeScript + MapLibre GL)
-          • Hosted on AWS Amplify / S3 + CloudFront
-          • 24-locality search, RGB Curtain Swipe, Winter Decision UX & .txt Memo
-```
+| Pillar | Implementation in ZameenTime Water Atlas |
+| :--- | :--- |
+| **Operational Excellence** | End-to-end AWS SAM IaC (`template.yaml`), GitHub Actions CI (`ruff`, `pytest`, `vitest`, `tsc`, `vite build`), AWS X-Ray active tracing across Step Functions & Lambdas, CloudWatch Alarms (`PipelineFailedAlarm`, `ServeApiErrorsAlarm`) wired to SNS, and live DynamoDB telemetry surfaced in the UI **System X-Ray** modal. |
+| **Security** | Least-privilege per-function IAM roles (`ExplainFunction` restricted to Bedrock/Polly/S3 brief cache without direct raster COG mutations), private S3 bucket with `BlockPublicAccess` and SigV4 presigned URLs (`3600s` briefs / `21600s` overlays), allowlisted HTTP API v2 CORS (`Vary: Origin`, never `*`), `X-Content-Type-Options: nosniff`, sanitized `400` JSON responses, and Amplify `customHttp.yml` security headers (`HSTS`, `CSP`, `X-Frame-Options: DENY`). |
+| **Reliability** | EventBridge dead-letter queue (`PipelineFailureQueue`, 14-day retention), **MVCC Quality Gate** in `ReducerFunction` (aborts `ACTIVE_RUN` pointer swap if processed scenes or failures regress), single-retry `/vsis3/` COG handle recovery on `RasterioIOError`, and API Gateway route throttling (`25/10` default, `5/2` on `POST /v1/explain`) yielding clean `429` backpressure with zero Lambda errors. |
+| **Performance Efficiency** | **50× Step Functions Distributed Map** scans 43.70 GB in 27.1s; **SCL predicate pushdown** skips 45 cloudy bands pre-read (**54% I/O saved**); warm 30s MVCC pointer cache + persistent open `/vsis3/` GDAL handle serves `ServeApiFunction` at **19.05 ms p50**; 60m neighborhood S3 memoization serves cached bilingual AI briefs without re-invoking Bedrock or Polly. |
+| **Cost Optimization** | **~$0.08 / City Refresh** (serverless Express Map + early cloudy-scene skip), **~$0.002 / 1K Pin Reads** (`O(1)` 256×256 COG byte-range requests via `/vsis3/`, zero always-on EC2/RDS/tile servers), and **$0 Repeat AI/Voice** via deterministic `run_id` + 60m block cache keys in S3. |
+| **Sustainability** | Zero idle compute (100% scale-to-zero Lambdas + DynamoDB on-demand + Step Functions), S3 claim-check manifest keeps Step Functions payloads `<2 KB`, and SCL cloud pre-filtering eliminates 54% of redundant satellite spectral band transfers and decompression cycles. |
 
 ---
 
@@ -88,10 +81,10 @@ Every December—Bengaluru's dry winter peak—homebuyers sign apartment leases 
 | :--- | :--- |
 | **Active MVCC Run ID** | `bengaluru-20261219-123230` (`COMPLETED`) |
 | **Distributed Batch Scan** | **83** scenes planned (**68** processed, **15** cloudy) · **43.70 GB** Sentinel-2 L2A scanned in **27.1s** wall-clock |
-| **Distributed Map Concurrency** | **50x** parallel Step Functions workers (**99.1s** worker-sec · **1.19s** mean worker) · **0** failures |
+| **Distributed Map Concurrency** | **50×** parallel Step Functions workers (**99.1s** worker-sec · **1.19s** mean worker) · **0** failures |
 | **SCL Predicate Pushdown** | **45** spectral bands skipped before reading reflectance COGs (**54% I/O eliminated**) |
-| **Serve Plane (`/v1/query`)** | **11–44 ms** warm Master COG byte-range queries via private `/vsis3/` |
-| **AI + Voice Brief (`/v1/explain`)** | **58–62 ms** cached Amazon Bedrock Nova Lite + Polly Kajal EN/HI briefs |
+| **Serve Plane (`ServeApiFunction`)** | **19.05 ms** Lambda p50 (**11–44 ms** warm `/vsis3/` 256×256 COG byte-range queries) |
+| **AI + Voice Brief (`ExplainFunction`)** | **71.66 ms** Lambda p50 (**53–127 ms** warm S3 cache hit for Bedrock Nova Lite + Polly Kajal EN/HI) |
 | **FinOps Unit Economics** | **~$0.08 / City Refresh** · **~$0.002 / 1K Pin Reads** · **$0 Repeat AI/Voice** |
 
 ---
@@ -104,6 +97,23 @@ Every December—Bengaluru's dry winter peak—homebuyers sign apartment leases 
 - **Water Classification & Despeckling:** `MNDWI > 0.0` and `NDWI > -0.1`, filtered with 8-connected component labeling (`min_blob_pixels = 8`).
 - **Confidence Intervals:** All frequency estimates report 95% Wilson score intervals (`z = 1.96`), returning `(0.0, 0.0, 0.0)` when `valid_count == 0`.
 - **De-noised Seasonal Surge Overlay:** Pixels with `seasonal_delta < 0.12`, `monsoon_water_count < 2`, or `monsoon_valid_count < 2` render transparently (`alpha = 0`), while genuine surge (`>= 0.12`) ramps smoothly across cyan (`0.12–0.25`), warm amber (`0.25–0.45`), and crimson/coral (`>= 0.45`).
+
+---
+
+## Engineering Trade-Offs & Production Scale-Up Roadmap
+
+1. **Optical Sentinel-2 (20m True-Color Proof) vs. Sentinel-1 SAR Radar Fusion (v2):**
+   - *Current Trade-Off:* Optical Sentinel-2 L2A provides native 20m water indices alongside human-verifiable RGB imagery (`Apr 2025` dry vs. `Oct 2026` monsoon curtain swipe), at the cost of skipping heavy cloud cover and disclosing temporary vegetation/hyacinth masking on eutrophic lakes (Bellandur/Varthur).
+   - *v2 Scale-Up:* Fuse C-band **Sentinel-1 GRD SAR** (`VV/VH` backscatter) into the monoid reducer to penetrate dense monsoon cloud decks and floating hyacinth canopies for all-weather flood detection.
+2. **Route-Level API Gateway Edge Throttling vs. Per-IP AWS WAF + Cognito (v2):**
+   - *Current Trade-Off:* HTTP API v2 route throttling (`25/10` default, `5/2` on `POST /v1/explain`) gives zero-cost DDoS/cost-spike protection for public hackathon traffic without user login friction.
+   - *v2 Scale-Up:* Place CloudFront + **AWS WAF** rate-based IP rules (`100 req / 5 min / IP`) in front of API Gateway and add optional **Amazon Cognito** tiers for municipal planner bulk-parcel exports.
+3. **Splitting Lightweight `ExplainFunction` Cache Lookup from Heavy GDAL/Rasterio Container Image (v2):**
+   - *Current Trade-Off:* Both `ServeApiFunction` and `ExplainFunction` share one `1024 MB` Python/GDAL container image for single-Dockerfile operational simplicity, which adds `~1.2–1.9s` cold-start init latency when `ExplainFunction` scales from zero.
+   - *v2 Scale-Up:* Split `ExplainFunction` into a slim `~15 MB` Python Zip/Arm64 Lambda (calling `/v1/query` or reading DynamoDB + S3 memo cache directly without GDAL) to keep cached brief cold starts under `150 ms`.
+4. **Single-Config Multi-City Expansion (Mumbai, Chennai, Delhi):**
+   - *Current Architecture:* `BENGALURU_GRID` (`EPSG:32643`) and DynamoDB partition keys (`CITY#<city>`) already isolate every city's STAC manifest, Master COG, overlays, hotspots, and S3 brief cache cleanly.
+   - *v2 Scale-Up:* Parameterize a city registry (`{city, bbox, utm_epsg, calibration_points}`) so EventBridge triggers parallel monthly refreshes across **Mumbai**, **Chennai**, and **Delhi** with zero code changes to the pipeline or serve API.
 
 ---
 

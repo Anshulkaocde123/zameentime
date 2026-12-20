@@ -22,6 +22,7 @@ import {
   buildPlotPermalink,
   buildPrintableWinterReportHtml,
   buildWinterBriefText,
+  cleanBriefText,
   formatBriefLatencyLabel,
   formatCalibrationName,
   formatPercent,
@@ -821,5 +822,27 @@ describe("Hydrology formatting, Wilson CI, & badge mapping", () => {
     expect(printableHtml).toContain("Optical Note:");
     expect(printableHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(printableHtml).not.toContain("<script>alert(1)</script>");
+  });
+
+  it("cleanBriefText strips leaked uppercase enum tokens cleanly without changing numeric stats", () => {
+    expect(
+      cleanBriefText("Ulsoor Lake: Permanent water, FLAT_PERMANENT trend"),
+    ).toBe("Ulsoor Lake: Permanent Water Basin (2023–2026)");
+
+    expect(
+      cleanBriefText(
+        "Summary: 78.3% dry baseline and 100% monsoon with FLAT_PERMANENT and OPTICAL_MASKED_VARIABLE.",
+      ),
+    ).toBe(
+      "Summary: 78.3% dry baseline and 100% monsoon with stable permanent water (2023–2026) and intermittent open-water visibility.",
+    );
+
+    expect(
+      cleanBriefText(
+        "Bellandur Lake shows 25% monsoon (CI: 12.7-43.4%) near hotspot-09 (0.17 km).",
+      ),
+    ).toBe(
+      "Bellandur Lake shows 25% monsoon (CI: 12.7-43.4%) near hotspot-09 (0.17 km).",
+    );
   });
 });

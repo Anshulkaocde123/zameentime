@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Download,
   Flame,
   Link2,
@@ -29,6 +31,7 @@ import {
   buildPlotPermalink,
   buildPrintableWinterReportHtml,
   buildWinterBriefText,
+  cleanBriefText,
   formatBriefLatencyLabel,
   formatPercent,
   formatSignedDeltaPercent,
@@ -38,6 +41,15 @@ import {
   resolvePlotLocationTitle,
   shouldShowOpticalHyacinthNote,
 } from "../utils/format";
+import {
+  ACTIVE_PILL_STYLE,
+  GLASS_POPOVER_SURFACE,
+  INACTIVE_PILL_STYLE,
+  INACTIVE_SEGMENT_STYLE,
+  INNER_CARD_SURFACE,
+  SUBTLE_INNER_SURFACE,
+  TACTILE_BTN,
+} from "../utils/uiStyles";
 import { BENGALURU_LOCALITIES } from "./LocalitySearch";
 
 interface PinInspectorProps {
@@ -142,10 +154,14 @@ function YearlyMonsoonChart({
     leftPad + TRAJECTORY_YEARS.length * barWidth + (TRAJECTORY_YEARS.length - 1) * gap + 12;
 
   return (
-    <div className="rounded-lg border border-white/10 bg-[#12151A] p-2.5">
+    <div className={`p-2.5 ${SUBTLE_INNER_SURFACE}`}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-semibold uppercase tracking-wide text-[#9CA3AF]">
-          <TrendingUp className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+          <TrendingUp
+            className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <span>2023–2026 Monsoon Trajectory</span>
         </span>
         <span className="shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums text-[#9CA3AF]">
@@ -259,6 +275,7 @@ function AiVoiceBriefPanel({
   const [lang, setLang] = useState<ExplainLanguage>("en");
   const [brief, setBrief] = useState<ExplainResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const onBriefChangeRef = useRef(onBriefChange);
@@ -272,6 +289,7 @@ function AiVoiceBriefPanel({
     onBriefChangeRef.current?.(null);
     setError(null);
     setLoading(false);
+    setIsPlaying(false);
   }, [pixelKey]);
 
   useEffect(() => {
@@ -288,6 +306,7 @@ function AiVoiceBriefPanel({
     onBriefChangeRef.current?.(null);
     setError(null);
     setLoading(false);
+    setIsPlaying(false);
   };
 
   const handleGenerateBrief = async () => {
@@ -296,6 +315,7 @@ function AiVoiceBriefPanel({
     abortRef.current = controller;
 
     setLoading(true);
+    setIsPlaying(false);
     setError(null);
 
     try {
@@ -325,13 +345,17 @@ function AiVoiceBriefPanel({
   return (
     <section
       aria-label="AI Voice Brief"
-      className="rounded-lg border border-white/10 bg-[#1A1F27] p-2.5"
+      className={`p-2.5 ${INNER_CARD_SURFACE}`}
     >
       {/* Header + Bilingual Language Toggle */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+            <Volume2
+              className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <h3 className="font-heading text-xs font-semibold text-[#F3F4F6]">
               AI Voice Brief
             </h3>
@@ -344,16 +368,14 @@ function AiVoiceBriefPanel({
         <div
           role="group"
           aria-label="Brief language"
-          className="inline-flex shrink-0 rounded-md border border-white/10 bg-[#12151A] p-0.5"
+          className="inline-flex shrink-0 gap-0.5 rounded-full border border-white/[0.09] bg-[#12151A] p-0.5"
         >
           <button
             type="button"
             onClick={() => handleSelectLanguage("en")}
             aria-pressed={lang === "en"}
-            className={`cursor-pointer rounded px-2 py-0.5 text-[10.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-              lang === "en"
-                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
-                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${TACTILE_BTN} ${
+              lang === "en" ? ACTIVE_PILL_STYLE : INACTIVE_SEGMENT_STYLE
             }`}
           >
             English
@@ -362,10 +384,8 @@ function AiVoiceBriefPanel({
             type="button"
             onClick={() => handleSelectLanguage("hi")}
             aria-pressed={lang === "hi"}
-            className={`cursor-pointer rounded px-2 py-0.5 text-[10.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-              lang === "hi"
-                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
-                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${TACTILE_BTN} ${
+              lang === "hi" ? ACTIVE_PILL_STYLE : INACTIVE_SEGMENT_STYLE
             }`}
           >
             हिन्दी
@@ -378,16 +398,26 @@ function AiVoiceBriefPanel({
         type="button"
         onClick={handleGenerateBrief}
         disabled={loading}
-        className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#0A0C0F] transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 disabled:cursor-wait disabled:opacity-70"
+        className={`mt-2 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg bg-[#F3F4F6] px-3 py-1.5 text-xs font-semibold text-[#0A0C0F] hover:bg-white md:min-h-0 ${TACTILE_BTN} ${
+          loading ? "animate-pulse cursor-wait motion-reduce:animate-none" : ""
+        }`}
       >
         {loading ? (
           <>
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <Loader2
+              className="h-4 w-4 shrink-0 animate-spin"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <span>Synthesizing Brief…</span>
           </>
         ) : (
           <>
-            <Volume2 className="h-3.5 w-3.5" />
+            <Volume2
+              className="h-4 w-4 shrink-0"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
             <span>Listen to AI Brief</span>
           </>
         )}
@@ -397,39 +427,57 @@ function AiVoiceBriefPanel({
       {error ? (
         <div
           role="alert"
-          className="mt-2 flex items-start gap-2 rounded-md border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200"
+          className="mt-2 flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200"
         >
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <AlertTriangle
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <span>{error}</span>
         </div>
       ) : null}
 
       {/* Grounded Brief + Polly Audio Player */}
       {brief ? (
-        <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
+        <div className="mt-2.5 space-y-2 border-t border-white/[0.09] pt-2.5">
           <div className="flex items-start justify-between gap-2">
             <h4 className="font-heading text-xs font-semibold leading-snug text-[#F3F4F6]">
-              {brief.brief.headline}
+              {cleanBriefText(brief.brief.headline)}
             </h4>
-            <span className="shrink-0 rounded border border-white/10 bg-[#12151A] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
-              {formatBriefLatencyLabel(
-                brief.telemetry.total_ms,
-                brief.telemetry.cache_hit,
-              )}
-            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {isPlaying ? (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse motion-reduce:animate-none" />
+                  <span>Playing</span>
+                </span>
+              ) : null}
+              <span className="rounded-full border border-white/[0.09] bg-[#12151A] px-2 py-0.5 font-mono text-[10px] tabular-nums text-[#9CA3AF]">
+                {formatBriefLatencyLabel(
+                  brief.telemetry.total_ms,
+                  brief.telemetry.cache_hit,
+                )}
+              </span>
+            </div>
           </div>
 
           <p className="text-[11.5px] leading-relaxed text-[#D1D5DB]">
-            {brief.brief.summary}
+            {cleanBriefText(brief.brief.summary)}
           </p>
 
           {brief.audio_url ? (
-            <div className="rounded-md border border-white/10 bg-[#12151A] p-1.5">
+            <div className="rounded-xl border border-white/[0.09] bg-[#12151A] p-1.5">
               <audio
                 key={brief.audio_url}
                 controls
                 preload="metadata"
                 src={brief.audio_url}
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
+                onEnded={() => setIsPlaying(false)}
                 className="h-8 w-full rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
               />
             </div>
@@ -447,13 +495,64 @@ function AiVoiceBriefPanel({
           ) : null}
 
           {brief.brief.recommendation ? (
-            <p className="rounded-md border border-white/10 bg-[#12151A] px-2 py-1.5 text-[11px] leading-snug text-[#D1D5DB]">
+            <p className="rounded-xl border border-white/[0.09] bg-[#12151A] px-2.5 py-2 text-[11px] leading-snug text-[#D1D5DB]">
               {brief.brief.recommendation}
             </p>
           ) : null}
         </div>
       ) : null}
     </section>
+  );
+}
+
+function PinInspectorLoadingSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading plot hydrology report"
+      className="min-h-[430px] space-y-2.5 animate-pulse motion-reduce:animate-none"
+    >
+      <div className={`space-y-2 p-3 ${INNER_CARD_SURFACE}`}>
+        <div className="flex items-center gap-2">
+          <div className="h-2 w-2 rounded-full bg-white/20" />
+          <div className="h-4 w-44 rounded bg-white/15" />
+        </div>
+        <div className="h-3 w-full rounded bg-white/10" />
+        <div className="h-3 w-5/6 rounded bg-white/10" />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div className={`space-y-2 p-2.5 ${INNER_CARD_SURFACE}`}>
+          <div className="h-3 w-20 rounded bg-white/10" />
+          <div className="h-6 w-12 rounded bg-white/15" />
+          <div className="h-1.5 w-full rounded-full bg-white/10" />
+        </div>
+        <div className={`space-y-2 p-2.5 ${INNER_CARD_SURFACE}`}>
+          <div className="h-3 w-24 rounded bg-white/10" />
+          <div className="h-6 w-14 rounded bg-white/15" />
+          <div className="h-1.5 w-full rounded-full bg-white/10" />
+        </div>
+      </div>
+
+      <div className={`space-y-2 p-2.5 ${INNER_CARD_SURFACE}`}>
+        <div className="flex items-center justify-between">
+          <div className="h-3.5 w-24 rounded bg-white/15" />
+          <div className="h-5 w-24 rounded-full bg-white/10" />
+        </div>
+        <div className="h-9 w-full rounded-lg bg-white/15" />
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="h-9 w-full rounded-lg bg-white/10" />
+        <div className="grid grid-cols-2 gap-2">
+          <div className="h-9 rounded-lg bg-white/10" />
+          <div className="h-9 rounded-lg bg-white/10" />
+        </div>
+        <div className="h-9 w-full rounded-lg bg-white/10" />
+      </div>
+
+      <div className={`h-10 w-full ${INNER_CARD_SURFACE}`} />
+    </div>
   );
 }
 
@@ -503,8 +602,10 @@ export function PinInspector({
   const [activeBrief, setActiveBrief] = useState<ExplainResponse | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+  const [exported, setExported] = useState<boolean>(false);
   const [printNotice, setPrintNotice] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const exportTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isOpen || !isMobile) return;
@@ -528,11 +629,16 @@ export function PinInspector({
 
   useEffect(() => {
     setCopied(false);
+    setExported(false);
     setPrintNotice(null);
     setActiveBrief(null);
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
+    }
+    if (exportTimerRef.current !== null) {
+      window.clearTimeout(exportTimerRef.current);
+      exportTimerRef.current = null;
     }
   }, [pixelKey]);
 
@@ -540,6 +646,9 @@ export function PinInspector({
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
+      }
+      if (exportTimerRef.current !== null) {
+        window.clearTimeout(exportTimerRef.current);
       }
     };
   }, []);
@@ -564,7 +673,7 @@ export function PinInspector({
     return (
       <aside
         aria-label="Location Water Report"
-        className="fixed inset-x-3 bottom-3 z-30 flex items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#12151A]/95 px-3 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:block md:rounded-lg md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none"
+        className={`fixed inset-x-3 bottom-3 z-30 flex items-center justify-between gap-2.5 rounded-2xl px-3 py-2 md:inset-x-auto md:bottom-auto md:right-4 md:top-16 md:block md:rounded-lg md:border-0 md:bg-transparent md:p-0 md:shadow-none md:backdrop-blur-none ${GLASS_POPOVER_SURFACE}`}
       >
         <div className="flex min-w-0 items-center gap-2 md:hidden">
           <span
@@ -581,12 +690,25 @@ export function PinInspector({
         <button
           type="button"
           onClick={onToggleOpen}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition hover:border-white/25 hover:bg-[#252B36] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 md:border-white/10 md:bg-[#12151A]/92 md:px-3 md:py-2 md:shadow-[0_8px_24px_rgba(0,0,0,0.45)] md:backdrop-blur-md"
+          className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium md:min-h-0 md:bg-[#12151A]/92 md:py-2 md:shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_24px_rgba(0,0,0,0.45)] md:backdrop-blur-md ${TACTILE_BTN} ${INACTIVE_PILL_STYLE}`}
         >
-          <ChevronLeft className="hidden h-3.5 w-3.5 text-[#9CA3AF] md:inline-block" />
-          <Activity className="hidden h-3.5 w-3.5 text-[#9CA3AF] md:inline-block" />
-          <span className="md:hidden">
-            Expand Report <span aria-hidden="true">↑</span>
+          <ChevronLeft
+            className="hidden h-3.5 w-3.5 shrink-0 text-[#9CA3AF] md:inline-block"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <Activity
+            className="hidden h-3.5 w-3.5 shrink-0 text-[#9CA3AF] md:inline-block"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <span className="inline-flex items-center gap-1.5 md:hidden">
+            <span>Expand Report</span>
+            <ChevronUp
+              className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
           </span>
           <span className="hidden md:inline">Water Report</span>
         </button>
@@ -661,6 +783,14 @@ export function PinInspector({
     document.body.appendChild(anchor);
     try {
       anchor.click();
+      setExported(true);
+      if (exportTimerRef.current !== null) {
+        window.clearTimeout(exportTimerRef.current);
+      }
+      exportTimerRef.current = window.setTimeout(() => {
+        setExported(false);
+        exportTimerRef.current = null;
+      }, 2000);
     } finally {
       document.body.removeChild(anchor);
       URL.revokeObjectURL(objectUrl);
@@ -686,7 +816,7 @@ export function PinInspector({
     const printWin = window.open("", "_blank");
     if (!printWin) {
       setPrintNotice(
-        "Pop-up blocked by browser — allow pop-ups to print PDF, or use Export Memo (.txt).",
+        "Pop-up blocked by browser — allow pop-ups to print PDF, or use Export .txt.",
       );
       return;
     }
@@ -736,12 +866,12 @@ export function PinInspector({
           : "bg-emerald-500";
 
   const drawerClassName =
-    "fixed inset-x-3 bottom-3 z-40 flex max-h-[72vh] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#12151A]/95 shadow-[0_16px_48px_rgba(0,0,0,0.65)] backdrop-blur-xl md:inset-x-auto md:bottom-4 md:right-4 md:top-16 md:z-30 md:max-h-none md:w-[348px] md:bg-[#12151A]/92 lg:w-[372px]";
+    "fixed inset-x-3 bottom-3 z-40 flex max-h-[72vh] flex-col overflow-hidden rounded-2xl border border-white/[0.09] hover:border-white/[0.18] bg-[#12151A]/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_48px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-colors duration-150 md:inset-x-auto md:bottom-4 md:right-4 md:top-16 md:z-30 md:max-h-none md:w-[348px] md:bg-[#12151A]/92 lg:w-[372px]";
 
   const drawerContent = (
     <>
       {/* Compact Header + Audience Segmented Control */}
-      <div className="border-b border-white/10 px-3.5 py-2.5">
+      <div className="border-b border-white/[0.09] px-3.5 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="font-heading truncate text-sm font-bold tracking-tight text-[#F3F4F6]">
@@ -755,12 +885,14 @@ export function PinInspector({
                   : undefined
               }
             >
-              {queryResult
-                ? formatCompactLatLon(
-                    queryResult.pixel_lat,
-                    queryResult.pixel_lon,
-                  )
-                : "Querying 20m Sentinel-2 grid…"}
+              {isLoading
+                ? "Querying 20m Sentinel-2 plot…"
+                : queryResult
+                  ? formatCompactLatLon(
+                      queryResult.pixel_lat,
+                      queryResult.pixel_lon,
+                    )
+                  : "Querying 20m Sentinel-2 grid…"}
             </p>
           </div>
 
@@ -768,17 +900,26 @@ export function PinInspector({
             {isLoading ? (
               <Loader2
                 aria-label="Refreshing water data"
-                className="h-3.5 w-3.5 animate-spin text-[#9CA3AF]"
+                className="h-3.5 w-3.5 shrink-0 animate-spin text-[#9CA3AF]"
+                strokeWidth={1.75}
               />
             ) : null}
             <button
               type="button"
               onClick={onToggleOpen}
               aria-label="Close water report"
-              className="cursor-pointer rounded-md border border-white/10 bg-[#1A1F27] p-1 text-[#9CA3AF] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className={`inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-white/[0.09] bg-[#1A1F27] p-1 text-[#9CA3AF] hover:border-white/[0.18] hover:text-white md:min-h-0 md:min-w-0 ${TACTILE_BTN}`}
             >
-              <X className="h-4 w-4 md:hidden" />
-              <ChevronRight className="hidden h-4 w-4 md:block" />
+              <X
+                className="h-4 w-4 shrink-0 md:hidden"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <ChevronRight
+                className="hidden h-4 w-4 shrink-0 md:block"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
             </button>
           </div>
         </div>
@@ -786,16 +927,14 @@ export function PinInspector({
         <div
           role="group"
           aria-label="Audience perspective"
-          className="mt-2 grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-[#1A1F27] p-0.5"
+          className="mt-2 grid grid-cols-2 gap-1 rounded-full border border-white/[0.09] bg-[#1A1F27] p-0.5"
         >
           <button
             type="button"
             onClick={() => setPersona("homebuyer")}
             aria-pressed={persona === "homebuyer"}
-            className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-              persona === "homebuyer"
-                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
-                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+            className={`min-h-[40px] rounded-full px-2 py-1 text-[11px] font-semibold md:min-h-0 ${TACTILE_BTN} ${
+              persona === "homebuyer" ? ACTIVE_PILL_STYLE : INACTIVE_SEGMENT_STYLE
             }`}
           >
             Renting / Buying
@@ -804,10 +943,8 @@ export function PinInspector({
             type="button"
             onClick={() => setPersona("civic")}
             aria-pressed={persona === "civic"}
-            className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-              persona === "civic"
-                ? "bg-[#252B36] text-[#F3F4F6] ring-1 ring-white/15"
-                : "text-[#9CA3AF] hover:text-[#F3F4F6]"
+            className={`min-h-[40px] rounded-full px-2 py-1 text-[11px] font-semibold md:min-h-0 ${TACTILE_BTN} ${
+              persona === "civic" ? ACTIVE_PILL_STYLE : INACTIVE_SEGMENT_STYLE
             }`}
           >
             City Planner
@@ -817,20 +954,15 @@ export function PinInspector({
 
       {/* Scrollable Body */}
       <div className="zt-scroll flex-1 space-y-2.5 overflow-y-auto px-3.5 py-2.5">
-        {!queryResult ? (
-          <div className="flex h-44 flex-col items-center justify-center gap-2 rounded-lg border border-white/10 bg-[#1A1F27] p-4 text-center">
-            <Loader2 className="h-5 w-5 animate-spin text-[#9CA3AF]" />
-            <p className="text-xs text-[#9CA3AF]">
-              Querying 20m Sentinel-2 record from AWS S3…
-            </p>
-          </div>
+        {isLoading || !queryResult ? (
+          <PinInspectorLoadingSkeleton />
         ) : (
           <>
             {/* Level 1: Winter Verdict Card */}
             {winterVerdict ? (
               <section
                 aria-label="Winter decision verdict"
-                className={`rounded-lg p-3 ${winterVerdict.cardClass}`}
+                className={`rounded-xl p-3 ${winterVerdict.cardClass}`}
               >
                 <div className="flex items-center gap-2">
                   <span
@@ -848,7 +980,7 @@ export function PinInspector({
 
             {/* Level 1: Simple Dry vs. Monsoon Comparison Row */}
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-lg border border-white/10 bg-[#1A1F27] p-2.5">
+              <div className={`p-2.5 ${INNER_CARD_SURFACE}`}>
                 <div className="text-[11px] font-medium text-[#9CA3AF]">
                   Dry Winter (Now)
                 </div>
@@ -867,7 +999,7 @@ export function PinInspector({
                 </div>
               </div>
 
-              <div className="rounded-lg border border-white/10 bg-[#1A1F27] p-2.5">
+              <div className={`p-2.5 ${INNER_CARD_SURFACE}`}>
                 <div className="text-[11px] font-medium text-[#9CA3AF]">
                   Monsoon (Jun–Nov)
                 </div>
@@ -906,27 +1038,48 @@ export function PinInspector({
                     queryResult.pixel_lon,
                   )
                 }
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/15 bg-[#1A1F27] px-3 py-2 text-xs font-medium text-[#F3F4F6] transition hover:border-white/25 hover:bg-[#252B36] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                className={`flex min-h-[40px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium md:min-h-0 ${TACTILE_BTN} ${INACTIVE_PILL_STYLE}`}
               >
-                <SplitSquareHorizontal className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
-                <span>Compare Dry vs. Monsoon Satellite →</span>
+                <SplitSquareHorizontal
+                  className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>Compare Dry vs. Monsoon</span>
+                <ArrowRight
+                  className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               </button>
 
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={handleCopyPlotLink}
-                  className="flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#D1D5DB] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                  className={`flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium md:min-h-0 ${TACTILE_BTN} ${
+                    copied
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                      : "border-white/[0.09] bg-[#1A1F27] text-[#D1D5DB] hover:border-white/[0.18] hover:text-white"
+                  }`}
                 >
                   {copied ? (
                     <>
-                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      <span className="text-emerald-300">Copied!</span>
+                      <Check
+                        className="h-4 w-4 shrink-0 text-emerald-400"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <Link2 className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
-                      <span>Copy Link</span>
+                      <Link2
+                        className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Copy Deep Link</span>
                     </>
                   )}
                 </button>
@@ -934,26 +1087,51 @@ export function PinInspector({
                 <button
                   type="button"
                   onClick={handleExportWinterBrief}
-                  className="flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#D1D5DB] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                  className={`flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium md:min-h-0 ${TACTILE_BTN} ${
+                    exported
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                      : "border-white/[0.09] bg-[#1A1F27] text-[#D1D5DB] hover:border-white/[0.18] hover:text-white"
+                  }`}
                 >
-                  <Download className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
-                  <span>Export Memo</span>
+                  {exported ? (
+                    <>
+                      <Check
+                        className="h-4 w-4 shrink-0 text-emerald-400"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Saved</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download
+                        className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Export .txt</span>
+                    </>
+                  )}
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={handlePrintWinterReport}
-                className="flex w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#D1D5DB] transition hover:border-white/25 hover:text-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                className={`flex min-h-[40px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.09] bg-[#1A1F27] px-2.5 py-1.5 text-xs font-medium text-[#D1D5DB] hover:border-white/[0.18] hover:text-white md:min-h-0 ${TACTILE_BTN}`}
               >
-                <Printer className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
-                <span>Print / PDF Report</span>
+                <Printer
+                  className="h-4 w-4 shrink-0 text-[#9CA3AF]"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <span>Print Winter Report</span>
               </button>
 
               {printNotice ? (
                 <div
                   role="status"
-                  className="rounded-md border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
+                  className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
                 >
                   {printNotice}
                 </div>
@@ -961,32 +1139,34 @@ export function PinInspector({
             </div>
 
             {/* Level 2: Expandable Evidence Accordion (Default Collapsed) */}
-            <div className="rounded-lg border border-white/10 bg-[#1A1F27]">
+            <div className={INNER_CARD_SURFACE}>
               <button
                 type="button"
                 aria-expanded={evidenceOpen}
                 aria-controls="satellite-evidence-panel"
                 onClick={() => setEvidenceOpen((open) => !open)}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-[#F3F4F6] transition hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-[#F3F4F6] hover:bg-white/[0.03] md:min-h-0 ${TACTILE_BTN}`}
               >
                 <span>Satellite Evidence &amp; 4-Year Trend</span>
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 text-[#9CA3AF] transition-transform duration-200 ${
                     evidenceOpen ? "rotate-180" : ""
                   }`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
                 />
               </button>
 
               {evidenceOpen ? (
                 <div
                   id="satellite-evidence-panel"
-                  className="space-y-2.5 border-t border-white/10 p-2.5"
+                  className="space-y-2.5 border-t border-white/[0.09] p-2.5"
                 >
                   {/* 2023–2026 Monsoon Trajectory */}
                   <YearlyMonsoonChart yearlyMonsoon={queryResult.yearly_monsoon} />
 
                   {/* Statistical Confidence (95% Wilson CI + Pass Counts) */}
-                  <div className="space-y-2 rounded-lg border border-white/10 bg-[#12151A] p-2.5">
+                  <div className={`space-y-2 p-2.5 ${SUBTLE_INNER_SURFACE}`}>
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className="cursor-help whitespace-nowrap text-[10.5px] font-semibold uppercase tracking-wide text-[#9CA3AF]"
@@ -995,7 +1175,7 @@ export function PinInspector({
                         Likely Range (95% Wilson CI)
                       </span>
                       {confMeta ? (
-                        <span className="shrink-0 whitespace-nowrap rounded border border-white/10 bg-[#1A1F27] px-1.5 py-0.5 font-mono text-[9px] font-medium text-[#D1D5DB]">
+                        <span className="shrink-0 whitespace-nowrap rounded-full border border-white/[0.09] bg-[#1A1F27] px-2 py-0.5 font-mono text-[9px] font-medium text-[#D1D5DB]">
                           {confMeta.label}
                         </span>
                       ) : null}
@@ -1022,7 +1202,7 @@ export function PinInspector({
 
                   {/* Surrounding 60m + Raw 20m Grid Cell Index */}
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-lg border border-white/10 bg-[#12151A] p-2.5">
+                    <div className={`p-2.5 ${SUBTLE_INNER_SURFACE}`}>
                       <div className="text-[10.5px] font-medium text-[#9CA3AF]">
                         Surrounding 60m
                       </div>
@@ -1036,7 +1216,7 @@ export function PinInspector({
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-white/10 bg-[#12151A] p-2.5">
+                    <div className={`p-2.5 ${SUBTLE_INNER_SURFACE}`}>
                       <div className="text-[10.5px] font-medium text-[#9CA3AF]">
                         20m Grid Index
                       </div>
@@ -1064,11 +1244,15 @@ export function PinInspector({
                           queryResult.nearest_hotspot!.id,
                         )
                       }
-                      className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-[#12151A] px-2.5 py-2 text-left transition hover:border-white/25 hover:bg-[#222832] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+                      className={`flex w-full items-center justify-between px-2.5 py-2 text-left hover:border-white/[0.18] hover:bg-[#222832] ${SUBTLE_INNER_SURFACE} ${TACTILE_BTN}`}
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#F3F4F6]">
-                          <Flame className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          <Flame
+                            className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
                           <span className="truncate">
                             Nearest Flood Zone · {queryResult.nearest_hotspot.id}
                           </span>
@@ -1086,8 +1270,13 @@ export function PinInspector({
                         <div className="font-mono text-xs font-semibold tabular-nums text-amber-300">
                           {queryResult.nearest_hotspot.distance_km.toFixed(2)} km
                         </div>
-                        <div className="text-[10px] text-[#9CA3AF]">
-                          Fly to →
+                        <div className="inline-flex items-center justify-end gap-1 text-[10px] text-[#9CA3AF]">
+                          <span>Fly to</span>
+                          <ArrowRight
+                            className="h-3 w-3 shrink-0"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
                         </div>
                       </div>
                     </button>
@@ -1097,7 +1286,7 @@ export function PinInspector({
                   {showHyacinthNote ? (
                     <div
                       role="note"
-                      className="rounded-lg border border-white/10 bg-[#12151A] px-2.5 py-2 text-[11px] leading-relaxed text-[#9CA3AF]"
+                      className={`px-2.5 py-2 text-[11px] leading-relaxed text-[#9CA3AF] ${SUBTLE_INNER_SURFACE}`}
                     >
                       Optical note: Sentinel-2 tracks open surface water. Dense
                       water hyacinth or lake foam can temporarily mask open
@@ -1113,7 +1302,7 @@ export function PinInspector({
       </div>
 
       {/* Single-Line Provenance Footer */}
-      <div className="border-t border-white/10 bg-[#12151A] px-3.5 py-2">
+      <div className="border-t border-white/[0.09] bg-[#12151A] px-3.5 py-2">
         <div className="truncate font-mono text-[10px] tabular-nums text-[#9CA3AF]">
           {queryResult
             ? `Sentinel-2 20m · AWS S3 read: ${queryResult.telemetry.cog_read_ms.toFixed(1)}ms · ${

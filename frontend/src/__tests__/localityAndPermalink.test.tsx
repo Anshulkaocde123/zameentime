@@ -243,10 +243,17 @@ describe("LocalitySearch, Floating Shell, & URL Permalink Sync", () => {
     render(<App />);
 
     // Top-left command card header + AWS X-Ray pill
-    expect(screen.getByText("Bengaluru Winter Flood Check")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "December Dry-Baseline Check · 2023–2026 Sentinel-2 (20m)",
+      ),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByText("AWS X-Ray · 9.2ms")).toBeInTheDocument();
     });
+    expect(
+      screen.getByRole("button", { name: /Bellandur · Flood Risk/i }),
+    ).toHaveAttribute("aria-pressed", "true");
 
     // First-visit onboarding pill appears initially
     expect(
@@ -263,6 +270,10 @@ describe("LocalitySearch, Floating Shell, & URL Permalink Sync", () => {
     ).toBeInTheDocument();
 
     fireEvent.click(ulsoorChip);
+    expect(ulsoorChip).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: /Bellandur · Flood Risk/i }),
+    ).toHaveAttribute("aria-pressed", "false");
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.some((call) =>

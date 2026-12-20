@@ -383,19 +383,19 @@ export function CurtainSwipeLayer({
       />
 
       <div
-        className="pointer-events-none fixed bottom-[132px] left-14 z-20 transition-all duration-200 md:bottom-auto md:left-4 md:top-[244px] lg:top-[188px]"
+        className="pointer-events-none fixed bottom-[140px] left-14 z-20 transition-all duration-200 md:bottom-auto md:left-4 md:top-[264px] lg:top-[208px]"
       >
-        <div className="flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[#F3F4F6] shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md md:gap-2 md:px-3 md:py-1.5 md:text-xs">
+        <div className="flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[#F3F4F6] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md md:gap-2 md:px-3 md:py-1.5 md:text-xs">
           <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" />
           <span className="whitespace-nowrap tracking-tight">{dryBadge}</span>
         </div>
       </div>
 
       <div
-        className="pointer-events-none fixed bottom-[132px] right-3 z-20 transition-all duration-200 md:bottom-auto md:right-[var(--zt-swipe-right)] md:top-[108px]"
+        className="pointer-events-none fixed bottom-[140px] right-3 z-20 transition-all duration-200 md:bottom-auto md:right-[var(--zt-swipe-right)] md:top-[108px]"
         style={swipeRightStyle}
       >
-        <div className="flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[#F3F4F6] shadow-[0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md md:gap-2 md:px-3 md:py-1.5 md:text-xs">
+        <div className="flex items-center gap-1.5 rounded-full border border-white/[0.09] bg-[#12151A]/92 px-2.5 py-1 text-[11px] font-medium tabular-nums text-[#F3F4F6] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_6px_20px_rgba(0,0,0,0.4)] backdrop-blur-md md:gap-2 md:px-3 md:py-1.5 md:text-xs">
           <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
           <span className="whitespace-nowrap tracking-tight">{monsoonBadge}</span>
         </div>
@@ -416,9 +416,9 @@ export function CurtainSwipeLayer({
           aria-valuenow={Math.round(splitPct)}
           onPointerDown={handlePointerDown}
           onKeyDown={handleKeyDown}
-          className="pointer-events-auto touch-none absolute top-1/2 flex h-11 w-8 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full border border-white/25 bg-[#12151A]/95 text-[#F3F4F6] shadow-[0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          className="pointer-events-auto touch-none absolute top-1/2 flex h-11 w-8 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full border border-white/25 bg-[#12151A]/95 text-[#F3F4F6] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_24px_rgba(0,0,0,0.55)] backdrop-blur-md transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
         >
-          <MoveHorizontal className="h-4 w-4" />
+          <MoveHorizontal className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         </div>
 
         <div className="pointer-events-none absolute left-1/2 top-[calc(50%+30px)] -translate-x-1/2 whitespace-nowrap rounded-full border border-white/[0.09] bg-[#12151A]/90 px-2.5 py-0.5 text-[11px] font-medium text-[#9CA3AF] shadow-md backdrop-blur-md">
