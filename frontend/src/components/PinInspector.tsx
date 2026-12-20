@@ -457,6 +457,38 @@ function AiVoiceBriefPanel({
   );
 }
 
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState<boolean>(() => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function"
+    ) {
+      return !window.matchMedia("(min-width: 768px)").matches;
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const mql = window.matchMedia("(min-width: 768px)");
+    const update = () => setIsMobile(!mql.matches);
+    update();
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", update);
+      return () => mql.removeEventListener("change", update);
+    }
+    mql.addListener(update);
+    return () => mql.removeListener(update);
+  }, []);
+
+  return isMobile;
+}
+
 export function PinInspector({
   isOpen,
   onToggleOpen,
@@ -466,12 +498,29 @@ export function PinInspector({
   onFlyToNearestHotspot,
   onCompareSatellite,
 }: PinInspectorProps) {
+  const isMobile = useIsMobileViewport();
   const [persona, setPersona] = useState<PersonaMode>("homebuyer");
   const [activeBrief, setActiveBrief] = useState<ExplainResponse | null>(null);
   const [evidenceOpen, setEvidenceOpen] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
   const [printNotice, setPrintNotice] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !isMobile) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !document.querySelector(
+          '[role="dialog"][aria-label="System X-Ray AWS Pipeline Telemetry"]',
+        )
+      ) {
+        onToggleOpen();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, isMobile, onToggleOpen]);
 
   const pixelKey = queryResult
     ? `${queryResult.telemetry.active_run_id}:${queryResult.telemetry.pixel_row}:${queryResult.telemetry.pixel_col}`
@@ -686,11 +735,11 @@ export function PinInspector({
           ? "bg-amber-500"
           : "bg-emerald-500";
 
-  return (
-    <aside
-      aria-label="Location Water Report"
-      className="fixed inset-x-3 bottom-3 z-40 flex max-h-[72vh] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#12151A]/95 shadow-[0_16px_48px_rgba(0,0,0,0.65)] backdrop-blur-xl md:inset-x-auto md:bottom-4 md:right-4 md:top-16 md:z-30 md:max-h-none md:w-[348px] md:bg-[#12151A]/92 lg:w-[372px]"
-    >
+  const drawerClassName =
+    "fixed inset-x-3 bottom-3 z-40 flex max-h-[72vh] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#12151A]/95 shadow-[0_16px_48px_rgba(0,0,0,0.65)] backdrop-blur-xl md:inset-x-auto md:bottom-4 md:right-4 md:top-16 md:z-30 md:max-h-none md:w-[348px] md:bg-[#12151A]/92 lg:w-[372px]";
+
+  const drawerContent = (
+    <>
       {/* Compact Header + Audience Segmented Control */}
       <div className="border-b border-white/10 px-3.5 py-2.5">
         <div className="flex items-start justify-between gap-2">
@@ -1073,6 +1122,33 @@ export function PinInspector({
             : "Sentinel-2 20m · Querying AWS S3…"}
         </div>
       </div>
+    </>
+  );
+
+  if (isMobile) {
+    return (
+      <>
+        <div
+          aria-hidden="true"
+          data-testid="pin-inspector-backdrop"
+          onClick={onToggleOpen}
+          className="fixed inset-0 z-[35] bg-black/60 backdrop-blur-[1px] md:hidden"
+        />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Location Water Report"
+          className={drawerClassName}
+        >
+          {drawerContent}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <aside aria-label="Location Water Report" className={drawerClassName}>
+      {drawerContent}
     </aside>
   );
 }

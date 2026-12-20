@@ -384,11 +384,25 @@ describe("LocalitySearch, Floating Shell, & URL Permalink Sync", () => {
       expect(expandBtn).toBeInTheDocument();
       expect(screen.queryByText("Renting / Buying")).not.toBeInTheDocument();
 
-      // Clicking Expand opens the report drawer
+      // Clicking Expand opens the mobile modal bottom drawer with backdrop
       fireEvent.click(expandBtn);
+      const mobileDialog = screen.getByRole("dialog", {
+        name: "Location Water Report",
+      });
+      expect(mobileDialog).toHaveAttribute("aria-modal", "true");
+      expect(screen.getByTestId("pin-inspector-backdrop")).toBeInTheDocument();
       expect(screen.getByText("Renting / Buying")).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Close water report" }),
+      ).toBeInTheDocument();
+
+      // Clicking backdrop collapses the mobile drawer back to summary bar
+      fireEvent.click(screen.getByTestId("pin-inspector-backdrop"));
+      expect(
+        screen.queryByRole("dialog", { name: "Location Water Report" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Expand Report/i }),
       ).toBeInTheDocument();
     } finally {
       Object.defineProperty(window, "matchMedia", {

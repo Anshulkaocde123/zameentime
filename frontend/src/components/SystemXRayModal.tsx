@@ -379,7 +379,12 @@ export function SystemXRayModal({ isOpen, onClose }: SystemXRayModalProps) {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Calibration verification table"
+                  className="zt-scroll overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/40"
+                >
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-white/10 bg-[#12151A] text-[10px] uppercase tracking-wider text-[#9CA3AF]">
                       <tr>

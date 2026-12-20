@@ -493,11 +493,16 @@ describe("PinInspector progressive disclosure & AI Voice Brief", () => {
     await waitFor(() => {
       expect(refreshBtn).not.toBeDisabled();
     });
+    const tableScrollRegion = screen.getByRole("region", {
+      name: "Calibration verification table",
+    });
+    expect(scrollRegion).toHaveAttribute("tabindex", "0");
+    expect(tableScrollRegion).toHaveAttribute("tabindex", "0");
 
     // Shift+Tab from first wraps to last; Tab from last wraps to first
     refreshBtn.focus();
     fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(scrollRegion);
+    expect(document.activeElement).toBe(tableScrollRegion);
 
     fireEvent.keyDown(window, { key: "Tab" });
     expect(document.activeElement).toBe(refreshBtn);

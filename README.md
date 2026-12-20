@@ -1,8 +1,28 @@
 # ZameenTime: Water Atlas
 
-**4-year Sentinel-2 urban flood & water-body intelligence for Bengaluru (2023–2026) — solving the December Winter Blindspot.**
+[![ZameenTime CI](https://github.com/Anshulkaocde123/zameentime/actions/workflows/ci.yml/badge.svg)](https://github.com/Anshulkaocde123/zameentime/actions/workflows/ci.yml)
+[![Live App](https://img.shields.io/badge/Live_App-zameentime.amplify.app-10B981?style=flat-square)](https://zameentime.amplify.app/)
+[![Live API Health](https://img.shields.io/badge/API_Health-us--west--2_OK-38BDF8?style=flat-square)](https://d7ookb0yx6.execute-api.us-west-2.amazonaws.com/v1/health)
+
+**December's dry-season blindspot: expose 4-year monsoon flood risk on any 20m Bengaluru plot before signing a winter lease or starting pre-monsoon drain desilting.**
+
+- **Live App:** https://zameentime.amplify.app/
+- **Live API Health:** https://d7ookb0yx6.execute-api.us-west-2.amazonaws.com/v1/health
 
 ZameenTime Water Atlas processes multi-year Sentinel-2 Collection 1 Level-2A imagery across a canonical 25×25 km Bengaluru grid (`EPSG:32643`, 20m resolution) to expose seasonal flood plains hidden beneath dry winter ground, serve sub-50ms pixel hydrology reports over HTTP API v2, and generate grounded bilingual (English / Hindi) AI Hydrologist text and neural voice briefs.
+
+---
+
+## Live Production Visuals (`1440×900`)
+
+### 1. Winter Flood Risk Atlas & Progressive Pin Inspector
+![ZameenTime Bengaluru Flood Risk Atlas](docs/screenshots/01-flood-risk-atlas.png)
+
+### 2. True-Color Dry (Apr 2025) vs. Monsoon (Oct 2026) Curtain Swipe
+![Dry vs Monsoon Satellite Curtain Swipe](docs/screenshots/02-curtain-satellite-swipe.png)
+
+### 3. System X-Ray · Live AWS Batch, FinOps & 5-Point Ground-Truth Telemetry
+![System X-Ray AWS Telemetry Modal](docs/screenshots/03-system-xray-modal.png)
 
 ---
 
@@ -66,9 +86,9 @@ Every December—Bengaluru's dry winter peak—homebuyers sign apartment leases 
 
 | Stage / Metric | Verified Result |
 | :--- | :--- |
-| **Active MVCC Run ID** | `bengaluru-20261219-123230` |
-| **Distributed Batch Scan** | **83** scenes planned / **43.70 GB** Sentinel-2 L2A scanned in **27.1s** wall-clock |
-| **Distributed Map Concurrency** | **50x** parallel workers · **0** failures |
+| **Active MVCC Run ID** | `bengaluru-20261219-123230` (`COMPLETED`) |
+| **Distributed Batch Scan** | **83** scenes planned (**68** processed, **15** cloudy) · **43.70 GB** Sentinel-2 L2A scanned in **27.1s** wall-clock |
+| **Distributed Map Concurrency** | **50x** parallel Step Functions workers (**99.1s** worker-sec · **1.19s** mean worker) · **0** failures |
 | **SCL Predicate Pushdown** | **45** spectral bands skipped before reading reflectance COGs (**54% I/O eliminated**) |
 | **Serve Plane (`/v1/query`)** | **11–44 ms** warm Master COG byte-range queries via private `/vsis3/` |
 | **AI + Voice Brief (`/v1/explain`)** | **58–62 ms** cached Amazon Bedrock Nova Lite + Polly Kajal EN/HI briefs |
@@ -94,6 +114,8 @@ Every December—Bengaluru's dry winter peak—homebuyers sign apartment leases 
 - `statemachine/water_atlas.asl.json` — Step Functions Distributed Map definition
 - `template.yaml` & `samconfig.toml` — AWS SAM infrastructure (`us-west-2`, container Lambdas, HTTP API v2, DynamoDB, private S3, EventBridge schedule, SQS DLQ, CloudWatch Alarms)
 - `frontend/` — React 19 + TypeScript + Tailwind CSS v4 + MapLibre GL interactive atlas UI
+- `customHttp.yml` & `frontend/customHttp.yml` — AWS Amplify Hosting HTTP security headers (`HSTS`, `CSP`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`)
+- `docs/screenshots/` — Verified `1440×900` production screenshots of Atlas, Curtain Swipe, and System X-Ray Modal
 - `.github/workflows/ci.yml` — GitHub Actions CI running Ruff, Pytest, Vitest, TypeScript check, and Vite build
 - `tests/` — Pytest suite covering physics, grid/worker logic, batch pipeline, serve API, and explain API
 

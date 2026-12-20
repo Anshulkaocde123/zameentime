@@ -127,8 +127,24 @@ export function AtlasMap({
       style: DARK_BASEMAP_STYLE,
       center: BENGALURU_CENTER,
       zoom: BENGALURU_DEFAULT_ZOOM,
-      attributionControl: { compact: true },
+      attributionControl: false,
     });
+
+    map.addControl(
+      new maplibregl.AttributionControl({ compact: true }),
+      "bottom-right",
+    );
+
+    const collapseCompactAttribution = () => {
+      const attribEl = containerRef.current?.querySelector<HTMLElement>(
+        ".maplibregl-ctrl-attrib",
+      );
+      if (!attribEl) return;
+      attribEl.classList.add("maplibregl-compact");
+      attribEl.classList.remove("maplibregl-compact-show");
+      attribEl.removeAttribute("open");
+    };
+    collapseCompactAttribution();
 
     map.addControl(
       new maplibregl.NavigationControl({ showCompass: false }),
@@ -138,6 +154,7 @@ export function AtlasMap({
     mapRef.current = map;
 
     map.on("load", () => {
+      collapseCompactAttribution();
       setMapLoaded(true);
     });
 
@@ -444,6 +461,7 @@ export function AtlasMap({
   return (
     <section
       aria-label="Interactive Bengaluru flood map"
+      data-inspector-open={rightInspectorOpen ? "true" : "false"}
       className="relative z-0 h-full w-full overflow-hidden bg-[#0A0C0F]"
     >
       <div ref={containerRef} className="h-full w-full" />
